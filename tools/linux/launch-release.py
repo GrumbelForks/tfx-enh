@@ -14,13 +14,13 @@ from release_image import ReleaseImage, x86_slice
 
 def main():
     binary_zip, library, objdump, *options = sys.argv[1:]
+    frontend = ctypes.CDLL(library)
     with tempfile.TemporaryDirectory(prefix="tfx-release-") as directory:
         data = x86_slice(binary_zip)
         binary = Path(directory) / "tfx-x86"
         binary.write_bytes(data)
-        release = ReleaseImage(data, binary, objdump)
+        release = ReleaseImage(data, binary, objdump, frontend)
 
-    frontend = ctypes.CDLL(library)
     resolve_type = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_char_p)
 
     @resolve_type

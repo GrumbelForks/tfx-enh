@@ -20,6 +20,7 @@ def build_harness(output):
         [
             os.environ.get("CC", "cc"), "-std=c11", "-D_DEFAULT_SOURCE", "-shared", "-fPIC",
             "-Iinclude", "-Imac", "-Isrc", "tools/linux/probe-release.c",
+            "src/sdl/release-stack-x86_64.S",
             *[f"mac/{name}.c" for name in ("files", "pack", "cdaudio", "profile")],
             *[f"src/host/{name}.c" for name in (
                 "profile", "dospath", "zip", "deflate", "sha256", "sha1", "cdaudio", "chd", "flac"
@@ -46,8 +47,8 @@ def main():
         binary.write_bytes(data)
         harness = temp / "harness.so"
         build_harness(harness)
-        release = ReleaseImage(data, binary, args.objdump)
         library = ctypes.CDLL(str(harness))
+        release = ReleaseImage(data, binary, args.objdump, library)
         run = library.tfx_probe_run
         run.argtypes = (ctypes.c_char_p, ctypes.c_char_p, *[ctypes.c_void_p] * 5)
         run.restype = ctypes.c_int

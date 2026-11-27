@@ -62,7 +62,7 @@ def fixups(objdump, binary, table):
 
 
 class ReleaseImage:
-    def __init__(self, data, binary, objdump):
+    def __init__(self, data, binary, objdump, helpers):
         segments, self.symbols = image_metadata(data)
         span = max(offset + size for offset, size, *_ in segments)
         self.memory = mmap.mmap(-1, span, prot=mmap.PROT_READ | mmap.PROT_WRITE)
@@ -70,6 +70,7 @@ class ReleaseImage:
         self.guard = ctypes.c_uint64(int.from_bytes(os.urandom(8), "little"))
         self.traps = []
         self.libraries = (ctypes.CDLL(None), ctypes.CDLL("libm.so.6"))
+        self.helpers = helpers
         for offset, _, start, size, _ in segments:
             self.memory[offset:offset + size] = data[start:start + size]
 
@@ -92,6 +93,8 @@ class ReleaseImage:
                 raise OSError("Could not set Mach-O segment permissions.")
 
     def resolve(self, library, name):
+        if name == "____chkstk_darwin":
+            return ctypes.cast(self.helpers.tfx_release_chkstk, ctypes.c_void_p).value
         if name == "___stack_chk_guard":
             return ctypes.addressof(self.guard)
         if library == "libSystem" and name.startswith("_"):
