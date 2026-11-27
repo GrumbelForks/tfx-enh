@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: MIT
 
 #include <getopt.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <unistd.h>
 
 #include "frontend.h"
 #include "profile.h"
@@ -24,6 +26,7 @@ static void usage(FILE *out) {
           "  --cd PATH        CUE sheet or CHD for CD audio (default: TFX_CD)\n"
           "  --midi PORT      Send Roland MIDI to an ALSA client:port\n"
           "  --soundfont FILE Use a different SoundFont for software MIDI\n"
+          "  --log FILE       Append startup information and diagnostics to FILE\n"
           "  --no-audio       Start without audio output\n"
           "  --check          Validate the game files and exit\n"
           "  -h, --help       Show this help and exit\n",
@@ -41,6 +44,7 @@ int main(int argc, char **argv) {
         {"cd", required_argument, NULL, 'd'},
         {"midi", required_argument, NULL, 'm'},
         {"soundfont", required_argument, NULL, 'b'},
+        {"log", required_argument, NULL, 'l'},
         {"no-audio", no_argument, NULL, 'a'},
         {"check", no_argument, NULL, 'c'},
         {"help", no_argument, NULL, 'h'},
@@ -74,6 +78,7 @@ int main(int argc, char **argv) {
         case 'd': settings.cd = optarg; break;
         case 'm': settings.midi_port = optarg; break;
         case 'b': settings.soundfont = optarg; break;
+        case 'l': settings.log = optarg; break;
         case 'a': settings.no_audio = true; break;
         case 'c': check = true; break;
         case 'h': usage(stdout); return 0;
@@ -90,6 +95,22 @@ int main(int argc, char **argv) {
     if (!game || !*game || optind != argc) {
         usage(stderr);
         return 2;
+    }
+    if (settings.log) {
+        int fd = open(settings.log, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
+        if (fd < 0) {
+            perror(settings.log);
+            return 2;
+        }
+        fprintf(stderr, "TFX diagnostics: %s\n", settings.log);
+        if (dup2(fd, STDERR_FILENO) < 0) {
+            perror(settings.log);
+            close(fd);
+            return 2;
+        }
+        if (fd != STDERR_FILENO)
+            close(fd);
+        fprintf(stderr, "\nTFX Enhanced run\nGame input: %s\n", game);
     }
 
 #ifndef TFX_HAVE_CORE
@@ -119,6 +140,8 @@ int main(int argc, char **argv) {
         result = 3;
     } else if (check) {
         printf("Supported game edition: %s\n", profile.edition);
+        if (settings.log)
+            fprintf(stderr, "Supported game edition: %s\n", profile.edition);
     }
 #ifdef TFX_HAVE_CORE
     else {
@@ -129,5 +152,7 @@ int main(int argc, char **argv) {
     }
 #endif
     tfx_mac_pack_free(&pack);
+    if (settings.log)
+        fprintf(stderr, "Exit status: %d\n", result);
     return result;
 }

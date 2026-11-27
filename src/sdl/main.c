@@ -402,33 +402,32 @@ static int play(tfx_mac_session *session, SDL_Window *window, SDL_Renderer *rend
     return status;
 }
 
-static void print_startup(const tfx_mac_session *session, const char *game, const char *cd,
+static void print_startup(FILE *out, const tfx_mac_session *session, const char *game, const char *cd,
                           bool settings_only) {
     const tfx_mac_files *files = &session->files;
     const char *config = files->config[0] ? files->config : files->store;
 
-    puts("TFX Enhanced on Linux\n");
-    puts("Keyboard shortcuts");
+    fputs("TFX Enhanced on Linux\n\nKeyboard shortcuts\n", out);
     if (settings_only) {
-        puts("  Up / Down       Select a setting\n"
+        fputs("  Up / Down       Select a setting\n"
              "  Left / Right    Change its value\n"
              "  Enter           Save settings and exit\n"
-             "  Esc             Exit without saving");
+             "  Esc             Exit without saving\n", out);
     } else {
-        puts("  Ctrl+Shift+M    Grab or release the mouse for flight. Switching windows releases it.\n"
+        fputs("  Ctrl+Shift+M    Grab or release the mouse for flight. Switching windows releases it.\n"
              "  Ctrl+Shift+C    Open the control panel. Enter saves and restarts, Esc resumes.\n"
              "  Ctrl+Shift+G    Toggle Enhanced 3D at the viewport's resolution.\n"
-             "  Alt+Enter       Toggle fullscreen.");
+             "  Alt+Enter       Toggle fullscreen.\n", out);
     }
-    printf("\nGame files\n"
+    fprintf(out, "\nGame files\n"
            "  Game data (%s): %s\n"
            "  Configuration directory: %s\n"
            "  Savegame directory:       %s\n",
            files->pack ? "ZIP archive" : "directory", game, config, files->store);
     if (session->cd)
-        printf("  CD audio image:           %s\n", cd);
-    putchar('\n');
-    fflush(stdout);
+        fprintf(out, "  CD audio image:           %s\n", cd);
+    fputc('\n', out);
+    fflush(out);
 }
 
 int tfx_sdl_run(const char *game, const char *store, tfx_mac_pack *pack, const char *flow_script,
@@ -463,7 +462,9 @@ int tfx_sdl_run(const char *game, const char *store, tfx_mac_pack *pack, const c
             fprintf(stderr, "%s\n", session.error);
             result = 3;
         } else {
-            print_startup(&session, game, NULL, true);
+            print_startup(stdout, &session, game, NULL, true);
+            if (options->log)
+                print_startup(stderr, &session, game, NULL, true);
             result = tfx_sdl_settings(renderer, &session.files, session.default_cfg, false) ==
                 TFX_SETTINGS_ERROR ? 3 : 0;
         }
@@ -508,7 +509,9 @@ int tfx_sdl_run(const char *game, const char *store, tfx_mac_pack *pack, const c
             goto done;
         }
         if (first_start) {
-            print_startup(&session, game, options->cd, false);
+            print_startup(stdout, &session, game, options->cd, false);
+            if (options->log)
+                print_startup(stderr, &session, game, options->cd, false);
             first_start = false;
         }
         update_window_title(window, enhanced);

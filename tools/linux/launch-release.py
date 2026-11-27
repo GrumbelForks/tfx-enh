@@ -4,6 +4,7 @@
 """Start the Linux SDL3 host with the pinned release's translated game code."""
 
 import ctypes
+import faulthandler
 import os
 from pathlib import Path
 import sys
@@ -13,6 +14,7 @@ from release_image import ReleaseImage, x86_slice
 
 
 def main():
+    faulthandler.enable()
     binary_zip, library, objdump, *options = sys.argv[1:]
     frontend = ctypes.CDLL(library)
     with tempfile.TemporaryDirectory(prefix="tfx-release-") as directory:

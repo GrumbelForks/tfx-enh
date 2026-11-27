@@ -148,6 +148,9 @@ GS bank. Use `--soundfont FILE` to choose a bank or `--midi CLIENT:PORT` to
 route the original MIDI messages to an ALSA sequencer destination, such
 as an MT-32 emulator. The software bank uses General MIDI instruments.
 
+Use `--log FILE` to append startup information and runtime diagnostics to
+a file. The startup guide remains visible on stdout.
+
 Use `nix run . -- --help` to list options and
 `nix run . -- --check --game /path/to/game` to validate game files.
 Help and validation are available in the public build.
