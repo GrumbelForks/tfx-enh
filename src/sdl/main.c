@@ -11,6 +11,7 @@
 #include "host/scancode.h"
 #include "frontend.h"
 #include "joystick.h"
+#include "roland.h"
 #include "session.h"
 #include "settings.h"
 
@@ -87,11 +88,11 @@ static void say(void *ctx, const char *message) {
 static void SDLCALL feed_audio(void *ctx, SDL_AudioStream *stream, int additional, int total) {
     (void)total;
     audio_output *output = ctx;
-    float samples[512 * 2];
+    float samples[TFX_SDL_AUDIO_BLOCK * 2];
     const int frame_bytes = 2 * sizeof(float);
     int frames = (additional + frame_bytes - 1) / frame_bytes;
     while (frames > 0) {
-        int count = SDL_min(frames, 512);
+        int count = SDL_min(frames, TFX_SDL_AUDIO_BLOCK);
         tfx_mac_mixer_render(output->mixer, samples, (uint32_t)count, now_us(output->clock));
         if (!SDL_PutAudioStreamData(stream, samples, count * frame_bytes))
             return;
@@ -436,6 +437,7 @@ int tfx_sdl_run(const char *game, const char *store, tfx_mac_pack *pack, const c
     SDL_Renderer *renderer = NULL;
     SDL_Texture *texture = NULL;
     SDL_AudioStream *audio = NULL;
+    tfx_sdl_roland *roland = NULL;
     static tfx_mac_mixer mixer;
     static tfx_mac_cd cd;
     game_clock clock = {0};
@@ -480,6 +482,9 @@ int tfx_sdl_run(const char *game, const char *store, tfx_mac_pack *pack, const c
     if (audio) {
         tfx_mac_mixer_init(&mixer, AUDIO_RATE, 20000);
         session.mixer = &mixer;
+        const char *soundfont = options->soundfont ? options->soundfont : TFX_DEFAULT_SOUNDFONT;
+        roland = tfx_sdl_roland_open(options->midi_port, *soundfont ? soundfont : NULL, AUDIO_RATE);
+        mixer.music.synth = tfx_sdl_roland_callbacks(roland);
         if (options->cd && *options->cd) {
             size_t len = strlen(options->cd);
             bool chd = len > 4 && !strcasecmp(options->cd + len - 4, ".chd");
@@ -528,6 +533,7 @@ done:
         tfx_mac_session_stop(&session);
     if (audio) {
         SDL_DestroyAudioStream(audio);
+        tfx_sdl_roland_close(roland);
         tfx_mac_mixer_free(&mixer);
         tfx_mac_cd_close(&cd);
     }

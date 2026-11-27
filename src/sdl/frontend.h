@@ -11,6 +11,7 @@
 
 typedef struct tfx_sdl_options {
     const char *cd;
+    const char *midi_port, *soundfont;
     tfx_scale_mode scale;
     bool fullscreen, no_audio, enhanced, settings;
 } tfx_sdl_options;

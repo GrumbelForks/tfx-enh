@@ -143,6 +143,10 @@ in the game's settings when using a controller.
 The Linux host defaults to Sound Blaster effects and SB/CD music when
 there is no `TFX.CFG`. It uses the CUE from a BIN/CUE flake input for CD
 music. To supply audio separately, pass `--cd /path/to/TFX.cue` or a CHD.
+LAPC1 and SCC1 music play through FluidSynth with the packaged GeneralUser
+GS bank. Use `--soundfont FILE` to choose a bank or `--midi CLIENT:PORT` to
+route the original MIDI messages to an ALSA sequencer destination, such
+as an MT-32 emulator. The software bank uses General MIDI instruments.
 
 Use `nix run . -- --help` to list options and
 `nix run . -- --check --game /path/to/game` to validate game files.

@@ -51,9 +51,12 @@
           pname = if tfxCore == null && !useReleaseCore then "tfx-enh-host" else "tfx-enh";
           version = "0-unstable";
           src = lib.cleanSource ./.;
-          nativeBuildInputs = [ pkgs.cmake ] ++ lib.optional (gameData != null || useReleaseCore) pkgs.makeWrapper;
-          buildInputs = [ pkgs.sdl3 ];
-          cmakeFlags = [ "-DTFX_SDL3=ON" ] ++ lib.optionals (tfxCore != null) [
+          nativeBuildInputs = [ pkgs.cmake pkgs.pkg-config ] ++ lib.optional (gameData != null || useReleaseCore) pkgs.makeWrapper;
+          buildInputs = [ pkgs.sdl3 pkgs.alsa-lib pkgs.fluidsynth ];
+          cmakeFlags = [
+            "-DTFX_SDL3=ON"
+            "-DTFX_DEFAULT_SOUNDFONT=${pkgs.soundfont-generaluser-gs}/share/soundfonts/GeneralUser-GS.sf2"
+          ] ++ lib.optionals (tfxCore != null) [
             "-DTFX_CORE_LIBRARY=${lib.getLib tfxCore}/lib/libtfx_core.a"
             "-DTFX_CORE_INCLUDE_DIR=${lib.getDev tfxCore}/include"
           ] ++ lib.optional useReleaseCore "-DTFX_RELEASE_CORE=ON";
@@ -82,8 +85,8 @@
           pkgs = nixpkgs.legacyPackages.${system};
         in {
           default = pkgs.mkShell {
-            nativeBuildInputs = [ pkgs.cmake ];
-            buildInputs = [ pkgs.sdl3 ];
+            nativeBuildInputs = [ pkgs.cmake pkgs.pkg-config ];
+            buildInputs = [ pkgs.sdl3 pkgs.alsa-lib pkgs.fluidsynth ];
           };
         });
     };

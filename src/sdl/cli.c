@@ -22,6 +22,8 @@ static void usage(FILE *out) {
           "  --enhanced       Start in Enhanced 3D (Ctrl+Shift+G toggles it)\n"
           "  --settings       Edit settings and exit (Ctrl+Shift+C opens them in game)\n"
           "  --cd PATH        CUE sheet or CHD for CD audio (default: TFX_CD)\n"
+          "  --midi PORT      Send Roland MIDI to an ALSA client:port\n"
+          "  --soundfont FILE Use a different SoundFont for software MIDI\n"
           "  --no-audio       Start without audio output\n"
           "  --check          Validate the game files and exit\n"
           "  -h, --help       Show this help and exit\n",
@@ -37,6 +39,8 @@ int main(int argc, char **argv) {
         {"enhanced", no_argument, NULL, 'e'},
         {"settings", no_argument, NULL, 'p'},
         {"cd", required_argument, NULL, 'd'},
+        {"midi", required_argument, NULL, 'm'},
+        {"soundfont", required_argument, NULL, 'b'},
         {"no-audio", no_argument, NULL, 'a'},
         {"check", no_argument, NULL, 'c'},
         {"help", no_argument, NULL, 'h'},
@@ -68,6 +72,8 @@ int main(int argc, char **argv) {
         case 'e': settings.enhanced = true; break;
         case 'p': settings.settings = true; break;
         case 'd': settings.cd = optarg; break;
+        case 'm': settings.midi_port = optarg; break;
+        case 'b': settings.soundfont = optarg; break;
         case 'a': settings.no_audio = true; break;
         case 'c': check = true; break;
         case 'h': usage(stdout); return 0;
