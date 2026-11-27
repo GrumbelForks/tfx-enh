@@ -69,6 +69,7 @@ class ReleaseImage:
         self.base = ctypes.addressof(ctypes.c_char.from_buffer(self.memory))
         self.guard = ctypes.c_uint64(int.from_bytes(os.urandom(8), "little"))
         self.traps = []
+        self.gateways = []
         self.libraries = (ctypes.CDLL(None), ctypes.CDLL("libm.so.6"))
         self.helpers = helpers
         for offset, _, start, size, _ in segments:
@@ -86,11 +87,42 @@ class ReleaseImage:
                 address = self.resolve(library, name)
                 struct.pack_into("<Q", self.memory, offset, address)
 
-        protect = self.libraries[0].mprotect
-        protect.argtypes = (ctypes.c_void_p, ctypes.c_size_t, ctypes.c_int)
+        self.protect = self.libraries[0].mprotect
+        self.protect.argtypes = (ctypes.c_void_p, ctypes.c_size_t, ctypes.c_int)
         for offset, size, _, _, prot in segments:
-            if protect(self.base + offset, size, prot):
+            if self.protect(self.base + offset, size, prot):
                 raise OSError("Could not set Mach-O segment permissions.")
+
+    def redirect(self, name, replacement, prologue):
+        """Redirect a known function while keeping its original entry callable."""
+        offset = self.symbols["_" + name]
+        address = self.base + offset
+        if self.memory[offset:offset + len(prologue)] != prologue:
+            raise ValueError(f"Unexpected entry instructions for {name}.")
+
+        def jump(target):
+            return b"\x48\xb8" + struct.pack("<Q", target) + b"\xff\xe0"
+
+        # These prologues contain only complete, position-independent instructions.
+        gateway = mmap.mmap(-1, mmap.PAGESIZE, prot=mmap.PROT_READ | mmap.PROT_WRITE)
+        gateway_address = ctypes.addressof(ctypes.c_char.from_buffer(gateway))
+        original = prologue + jump(address + len(prologue))
+        gateway[:len(original)] = original
+        execute = mmap.PROT_READ | mmap.PROT_EXEC
+        if self.protect(gateway_address, mmap.PAGESIZE, execute):
+            raise OSError("Could not make the original function entry executable.")
+        self.gateways.append(gateway)
+
+        code = jump(ctypes.cast(replacement, ctypes.c_void_p).value)
+        code = code.ljust(len(prologue), b"\x90")
+        page = address & -mmap.PAGESIZE
+        span = (address + len(code) - 1 - page) // mmap.PAGESIZE * mmap.PAGESIZE + mmap.PAGESIZE
+        if self.protect(page, span, mmap.PROT_READ | mmap.PROT_WRITE):
+            raise OSError("Could not update the release's menu pointer entry.")
+        self.memory[offset:offset + len(code)] = code
+        if self.protect(page, span, execute):
+            raise OSError("Could not restore the release's code permissions.")
+        return gateway_address
 
     def resolve(self, library, name):
         if name == "____chkstk_darwin":

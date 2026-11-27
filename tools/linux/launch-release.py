@@ -35,6 +35,13 @@ def main():
     frontend.tfx_release_bind.restype = ctypes.c_int
     if not frontend.tfx_release_bind(resolve):
         return 1
+    poll = release.redirect("tfx_pointer_poll", frontend.tfx_release_pointer_poll,
+                            bytes.fromhex("55 48 89 e5 53 50 48 89 fb 66 c7 45 f4 00 00"))
+    update = release.redirect("tfx_pointer_update", frontend.tfx_release_pointer_update,
+                              bytes.fromhex("55 48 89 e5 53 48 83 ec 18 48 89 fb"))
+    frontend.tfx_release_bind_pointer.argtypes = (ctypes.c_void_p, ctypes.c_void_p)
+    frontend.tfx_release_bind_pointer.restype = None
+    frontend.tfx_release_bind_pointer(poll, update)
     args = [os.fsencode(arg) for arg in ["tfx-sdl", *options]]
     argv = (ctypes.c_char_p * (len(args) + 1))(*args)
     frontend.tfx_linux_main.argtypes = (ctypes.c_int, ctypes.POINTER(ctypes.c_char_p))

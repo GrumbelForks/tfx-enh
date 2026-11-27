@@ -121,6 +121,8 @@ or ZIP. Use `--store DIR` for an explicit save and configuration
 directory, `--fullscreen` to start fullscreen, or `--no-audio` to mute
 playback. Start Enhanced 3D with `--enhanced` or toggle it in game with
 Ctrl+Shift+G. The positional form `tfx-sdl PATH [SAVE_DIR]` also works.
+The cursor drawn by the game follows the desktop pointer over the game
+image. The desktop cursor reappears when you move outside the image.
 
 The Linux host defaults to Sound Blaster effects and SB/CD music when
 there is no `TFX.CFG`. It uses the CUE from a BIN/CUE flake input for CD

@@ -98,7 +98,23 @@ static void handle_key(tfx *core, tfx_keys_held *held, const SDL_KeyboardEvent *
     }
 }
 
-static void handle_mouse(tfx *core, SDL_Renderer *renderer, const SDL_Event *event, uint16_t *buttons) {
+typedef struct mouse_state {
+    uint16_t x, y, buttons;
+} mouse_state;
+
+static void mouse_position(tfx *core, SDL_Renderer *renderer, mouse_state *mouse, float x, float y) {
+    if (!SDL_RenderCoordinatesFromWindow(renderer, x, y, &x, &y))
+        return;
+    if (x >= 0 && x < VIEW_W && y >= 0 && y < VIEW_H)
+        SDL_HideCursor();
+    else
+        SDL_ShowCursor();
+    mouse->x = (uint16_t)SDL_clamp(x, 0, VIEW_W - 1);
+    mouse->y = (uint16_t)SDL_clamp(y * FRAME_H / VIEW_H, 0, FRAME_H - 1);
+    tfx_mouse(core, mouse->x, mouse->y, mouse->buttons);
+}
+
+static void handle_mouse(tfx *core, SDL_Renderer *renderer, const SDL_Event *event, mouse_state *mouse) {
     float x, y;
     if (event->type == SDL_EVENT_MOUSE_MOTION) {
         x = event->motion.x;
@@ -111,14 +127,11 @@ static void handle_mouse(tfx *core, SDL_Renderer *renderer, const SDL_Event *eve
                         event->button.button == SDL_BUTTON_RIGHT ? 2 :
                         event->button.button == SDL_BUTTON_MIDDLE ? 4 : 0;
         if (event->button.down)
-            *buttons |= mask;
+            mouse->buttons |= mask;
         else
-            *buttons &= (uint16_t)~mask;
+            mouse->buttons &= (uint16_t)~mask;
     }
-    if (!SDL_RenderCoordinatesFromWindow(renderer, x, y, &x, &y))
-        return;
-    tfx_mouse(core, (uint16_t)SDL_clamp(x, 0, VIEW_W - 1),
-              (uint16_t)SDL_clamp(y * FRAME_H / VIEW_H, 0, FRAME_H - 1), *buttons);
+    mouse_position(core, renderer, mouse, x, y);
 }
 
 typedef struct enhanced_frame {
@@ -158,7 +171,7 @@ static int play(tfx_mac_session *session, SDL_Window *window, SDL_Renderer *rend
                 SDL_Texture *texture, bool enhanced) {
     uint8_t pixels[FRAME_W * FRAME_H * 4];
     tfx_keys_held held = {0};
-    uint16_t buttons = 0;
+    mouse_state mouse = {.x = VIEW_W / 2, .y = FRAME_H / 2};
     bool have_frame = false;
     enhanced_frame highres = {0};
     int status = 0;
@@ -197,17 +210,30 @@ static int play(tfx_mac_session *session, SDL_Window *window, SDL_Renderer *rend
                 uint8_t bytes[2 * 128 * 2 + 4];
                 int count = tfx_keys_release_all(&held, bytes, sizeof bytes);
                 send_keys(session->core, bytes, count);
-                buttons = 0;
-                tfx_mouse(session->core, 0, 0, 0);
+                mouse.buttons = 0;
+                tfx_mouse(session->core, mouse.x, mouse.y, 0);
+                SDL_ShowCursor();
                 break;
             }
             case SDL_EVENT_MOUSE_MOTION:
             case SDL_EVENT_MOUSE_BUTTON_DOWN:
             case SDL_EVENT_MOUSE_BUTTON_UP:
-                handle_mouse(session->core, renderer, &event, &buttons);
+                handle_mouse(session->core, renderer, &event, &mouse);
                 break;
+            case SDL_EVENT_WINDOW_MOUSE_LEAVE:
+                SDL_ShowCursor();
+                break;
+            case SDL_EVENT_WINDOW_MOUSE_ENTER:
+            case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED: {
+                if (SDL_GetMouseFocus() == window) {
+                    float x, y;
+                    SDL_GetMouseState(&x, &y);
+                    mouse_position(session->core, renderer, &mouse, x, y);
+                }
+                redraw = true;
+                break;
+            }
             case SDL_EVENT_WINDOW_EXPOSED:
-            case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
                 redraw = true;
                 break;
             }
@@ -238,6 +264,7 @@ static int play(tfx_mac_session *session, SDL_Window *window, SDL_Renderer *rend
     }
     SDL_DestroyTexture(highres.texture);
     SDL_free(highres.pixels);
+    SDL_ShowCursor();
     return status;
 }
 
