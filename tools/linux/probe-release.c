@@ -57,6 +57,11 @@ typedef tfx_step_result (*step_fn)(tfx *);
 typedef const uint8_t *(*frame_fn)(const tfx *, const uint8_t **);
 typedef void (*key_fn)(tfx *, uint8_t);
 
+typedef int (*checkpoint_fn)(int, const void *, size_t);
+
+enum checkpoint_action { RESTORE, SAVE, TRACE };
+enum probe_mode { LIVE, WRITE_CHECKPOINT, READ_CHECKPOINT };
+
 enum { CHECKPOINT_MS = 3900, REPLAY_MS = 5000 };
 
 static uint64_t frame_hash(const uint8_t *data, size_t size, uint64_t hash) {
@@ -89,22 +94,26 @@ static int replay(probe_host *host, tfx *core, step_fn step, frame_fn frame, key
     return frames;
 }
 
-static int test_rewind(probe_host *host, tfx *core, step_fn step, frame_fn frame, key_fn key,
-                       int (*checkpoint)(int)) {
-    uint64_t reference[REPLAY_MS], trace[REPLAY_MS];
+static int advance_to_checkpoint(probe_host *host, tfx *core, step_fn step) {
     for (unsigned ms = 0; ms < CHECKPOINT_MS; ms++, host->clock_us += 1000) {
         if (step(core) == TFX_STEP_ENDED)
             return 0;
     }
-    if (!checkpoint(1))
+    return 1;
+}
+
+static int test_rewind(probe_host *host, tfx *core, step_fn step, frame_fn frame, key_fn key,
+                       checkpoint_fn checkpoint) {
+    uint64_t reference[REPLAY_MS], trace[REPLAY_MS];
+    if (!advance_to_checkpoint(host, core, step) || !checkpoint(SAVE, core, 0))
         return 0;
     int frames = replay(host, core, step, frame, key, reference, 1);
-    if (!frames || !checkpoint(0) || !replay(host, core, step, frame, key, trace, 0) ||
+    if (!frames || !checkpoint(RESTORE, core, 0) || !replay(host, core, step, frame, key, trace, 0) ||
         !memcmp(reference, trace, sizeof trace)) {
         fputs("Rewind test could not distinguish the alternate input branch.\n", stderr);
         return 0;
     }
-    if (!checkpoint(0) || replay(host, core, step, frame, key, trace, 1) != frames ||
+    if (!checkpoint(RESTORE, core, 0) || replay(host, core, step, frame, key, trace, 1) != frames ||
         memcmp(reference, trace, sizeof trace)) {
         fputs("Restored run differs from the original replay.\n", stderr);
         return 0;
@@ -114,7 +123,25 @@ static int test_rewind(probe_host *host, tfx *core, step_fn step, frame_fn frame
     return 1;
 }
 
-int tfx_probe_run(const char *game, const char *output, int (*checkpoint)(int),
+static int test_restart(probe_host *host, tfx *core, step_fn step, frame_fn frame, key_fn key,
+                        checkpoint_fn checkpoint, enum probe_mode mode) {
+    int saving = mode == WRITE_CHECKPOINT;
+    if (saving && !advance_to_checkpoint(host, core, step))
+        return 0;
+    if (!checkpoint(saving ? SAVE : RESTORE, core, 0))
+        return 0;
+
+    uint64_t trace[REPLAY_MS];
+    int frames = replay(host, core, step, frame, key, trace, 1);
+    if (!frames || !checkpoint(TRACE, trace, sizeof trace))
+        return 0;
+    printf("%s process ran %d frames and %d steps after the checkpoint.\n",
+           saving ? "Saving" : "Restored", frames, REPLAY_MS);
+    return 1;
+}
+
+int tfx_probe_run(const char *game, const char *output, checkpoint_fn checkpoint,
+                  enum probe_mode mode,
                   tfx *(*create)(const tfx_host *, const tfx_config *),
                   tfx_step_result (*step)(tfx *),
                   const uint8_t *(*frame)(const tfx *, const uint8_t **),
@@ -124,8 +151,11 @@ int tfx_probe_run(const char *game, const char *output, int (*checkpoint)(int),
         fprintf(stderr, "%s\n", profile.message);
         return 2;
     }
-    probe_host host = {.clock_us = 1000000};
-    if (snprintf(host.files.root, sizeof host.files.root, "%s", game) >= sizeof host.files.root)
+    /* The suspended core carries this callback context across the restart. */
+    static probe_host host;
+    host = (probe_host){.clock_us = 1000000};
+    int length = snprintf(host.files.root, sizeof host.files.root, "%s", game);
+    if (length < 0 || (size_t)length >= sizeof host.files.root)
         return 2;
     tfx_host callbacks = {
         .ctx = &host, .now_us = now, .size = size, .read = read_file,
@@ -139,12 +169,15 @@ int tfx_probe_run(const char *game, const char *output, int (*checkpoint)(int),
         return 3;
     }
     if (checkpoint) {
-        int ok = test_rewind(&host, core, step, frame, key, checkpoint);
+        int ok = mode == LIVE
+            ? test_rewind(&host, core, step, frame, key, checkpoint)
+            : test_restart(&host, core, step, frame, key, checkpoint, mode);
         const uint8_t *palette = NULL;
         const uint8_t *pixels = frame(core, &palette);
         if (ok && output)
             ok = write_frame(output, pixels, palette);
-        destroy(core);
+        if (ok || mode == LIVE)
+            destroy(core);
         return ok ? 0 : 3;
     }
     unsigned frames = 0;
