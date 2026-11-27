@@ -3,6 +3,7 @@
 
 #include <getopt.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 
@@ -10,11 +11,11 @@
 #include "profile.h"
 
 static void usage(FILE *out) {
-    fputs("Usage: tfx-sdl [options] --game PATH\n"
+    fputs("Usage: tfx-sdl [options] [--game PATH]\n"
           "       tfx-sdl [options] PATH [SAVE_DIR]\n"
           "\n"
           "Options\n"
-          "  --game PATH      Installed TFX 2.0 CD folder or game ZIP\n"
+          "  --game PATH      Installed TFX 2.0 CD folder or game ZIP (default: TFX_GAME)\n"
           "  --store DIR      Save and configuration directory (default: XDG paths)\n"
           "  --fullscreen     Start in fullscreen mode (Alt+Enter toggles it)\n"
           "  --no-audio       Start without audio output\n"
@@ -54,6 +55,8 @@ int main(int argc, char **argv) {
         if (!store && optind < argc)
             store = argv[optind++];
     }
+    if (!game)
+        game = getenv("TFX_GAME");
     if (!game || !*game || optind != argc) {
         usage(stderr);
         return 2;

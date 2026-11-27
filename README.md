@@ -122,6 +122,18 @@ Use `nix run . -- --help` to list options and
 `nix run . -- --check --game /path/to/game` to validate game files.
 Help and validation are available in the public build.
 
+You can also use your installed TFX folder as the default game path through
+the optional `tfxgame` flake input:
+
+```sh
+nix run --override-input tfxgame "path:/absolute/path/to/TFX" . -- --check
+```
+
+Point the input at the folder containing `DID.DAT`, `TFX.DAT` and
+`START.EXE`. Nix copies that folder into its store. Saves and configuration
+use the usual writable paths. In a core-enabled build, omit `--check` to
+play. Pass `--game PATH` to select a different copy for one run.
+
 A flake that supplies a Linux core package can expose the complete
 program as its default package:
 

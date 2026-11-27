@@ -18,8 +18,21 @@
     },
     "root": {
       "inputs": {
-        "nixpkgs": "nixpkgs"
+        "nixpkgs": "nixpkgs",
+        "tfxgame": "tfxgame"
       }
+    },
+    "tfxgame": {
+      "flake": false,
+      "locked": {
+        "path": "./nix/no-game",
+        "type": "path"
+      },
+      "original": {
+        "path": "./nix/no-game",
+        "type": "path"
+      },
+      "parent": []
     }
   },
   "root": "root",
