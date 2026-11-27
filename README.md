@@ -113,8 +113,14 @@ host libraries, installs their headers and compiles the SDL3 frontend.
 The SDL3 frontend presents the original framebuffer in a resizable 4:3
 window and provides keyboard, mouse and stereo audio. Alt+Enter toggles
 fullscreen. A build that includes the game core can run it as
-`tfx-sdl /path/to/game`, with an optional second argument for the save
-directory. The game path can be an installed folder or ZIP.
+`tfx-sdl --game /path/to/game`. The game path can be an installed folder
+or ZIP. Use `--store DIR` for an explicit save and configuration
+directory, `--fullscreen` to start fullscreen, or `--no-audio` to mute
+playback. The positional form `tfx-sdl PATH [SAVE_DIR]` also works.
+
+Use `nix run . -- --help` to list options and
+`nix run . -- --check --game /path/to/game` to validate game files.
+Help and validation are available in the public build.
 
 A flake that supplies a Linux core package can expose the complete
 program as its default package:
@@ -126,7 +132,7 @@ packages.${system}.default = tfx-enh.lib.mkPackage {
 };
 ```
 
-With that package, use `nix run . -- /path/to/game`. The core package
+With that package, use `nix run . -- --game /path/to/game`. The core package
 provides `lib/libtfx_core.a` in its library output and the private
 `config/` and `core/` headers in its development output. With CMake
 directly, pass `-DTFX_SDL3=ON` and point the `TFX_CORE_LIBRARY` and

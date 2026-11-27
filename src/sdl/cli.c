@@ -1,0 +1,95 @@
+// SPDX-FileCopyrightText: Ingo Ruhnke <grumbel@gmail.com>
+// SPDX-License-Identifier: MIT
+
+#include <getopt.h>
+#include <stdio.h>
+#include <string.h>
+#include <strings.h>
+
+#include "frontend.h"
+#include "profile.h"
+
+static void usage(FILE *out) {
+    fputs("Usage: tfx-sdl [options] --game PATH\n"
+          "       tfx-sdl [options] PATH [SAVE_DIR]\n"
+          "\n"
+          "Options\n"
+          "  --game PATH      Installed TFX 2.0 CD folder or game ZIP\n"
+          "  --store DIR      Save and configuration directory (default: XDG paths)\n"
+          "  --fullscreen     Start in fullscreen mode (Alt+Enter toggles it)\n"
+          "  --no-audio       Start without audio output\n"
+          "  --check          Validate the game files and exit\n"
+          "  -h, --help       Show this help and exit\n",
+          out);
+}
+
+int main(int argc, char **argv) {
+    static const struct option options[] = {
+        {"game", required_argument, NULL, 'g'},
+        {"store", required_argument, NULL, 's'},
+        {"fullscreen", no_argument, NULL, 'f'},
+        {"no-audio", no_argument, NULL, 'a'},
+        {"check", no_argument, NULL, 'c'},
+        {"help", no_argument, NULL, 'h'},
+        {0}
+    };
+    const char *game = NULL;
+    const char *store = NULL;
+    bool fullscreen = false, no_audio = false, check = false;
+
+    int option;
+    while ((option = getopt_long(argc, argv, "h", options, NULL)) != -1) {
+        switch (option) {
+        case 'g': game = optarg; break;
+        case 's': store = optarg; break;
+        case 'f': fullscreen = true; break;
+        case 'a': no_audio = true; break;
+        case 'c': check = true; break;
+        case 'h': usage(stdout); return 0;
+        default: usage(stderr); return 2;
+        }
+    }
+    if (!game && optind < argc) {
+        game = argv[optind++];
+        if (!store && optind < argc)
+            store = argv[optind++];
+    }
+    if (!game || !*game || optind != argc) {
+        usage(stderr);
+        return 2;
+    }
+
+#ifndef TFX_HAVE_CORE
+    if (!check) {
+        fputs("Playing TFX requires the game core package. See the README for Nix setup.\n", stderr);
+        return 2;
+    }
+    (void)fullscreen;
+    (void)no_audio;
+#endif
+
+    size_t len = strlen(game);
+    bool zipped = len >= 4 && !strcasecmp(game + len - 4, ".zip");
+    static tfx_mac_pack pack;
+    tfx_mac_profile profile;
+    char error[256];
+    if (zipped && !tfx_mac_pack_load(&pack, game, error, sizeof error)) {
+        fprintf(stderr, "%s\n", error);
+        return 3;
+    }
+
+    int result = 0;
+    if (!(zipped ? tfx_mac_profile_check_pack(&pack, &profile) : tfx_mac_profile_check(game, &profile))) {
+        fprintf(stderr, "%s\n", profile.message);
+        result = 3;
+    } else if (check) {
+        printf("Supported game edition: %s\n", profile.edition);
+    }
+#ifdef TFX_HAVE_CORE
+    else {
+        result = tfx_sdl_run(game, store ? store : "", zipped ? &pack : NULL, fullscreen, no_audio);
+    }
+#endif
+    tfx_mac_pack_free(&pack);
+    return result;
+}

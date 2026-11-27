@@ -2,15 +2,11 @@
 // SPDX-License-Identifier: MIT
 
 #include <SDL3/SDL.h>
-#include <SDL3/SDL_main.h>
 
 #include <stdio.h>
-#include <string.h>
-#include <strings.h>
 
 #include "host/scancode.h"
-#include "pack.h"
-#include "profile.h"
+#include "frontend.h"
 #include "session.h"
 
 enum { FRAME_W = 320, FRAME_H = 200, VIEW_W = 640, VIEW_H = 480, AUDIO_RATE = 48000 };
@@ -183,28 +179,8 @@ static int play(tfx_mac_session *session, SDL_Window *window, SDL_Renderer *rend
     }
 }
 
-int main(int argc, char **argv) {
-    if (argc < 2 || argc > 3 || !strcmp(argv[1], "--help")) {
-        fprintf(stderr, "Usage: tfx-sdl <game folder or ZIP> [save directory]\n");
-        return argc == 2 ? 0 : 2;
-    }
-    const char *game = argv[1];
-    const char *store = argc == 3 ? argv[2] : "";
-    size_t len = strlen(game);
-    bool zipped = len >= 4 && !strcasecmp(game + len - 4, ".zip");
-    static tfx_mac_pack pack;
-    tfx_mac_profile profile;
-    char error[256];
-    if (zipped && !tfx_mac_pack_load(&pack, game, error, sizeof error)) {
-        fprintf(stderr, "%s\n", error);
-        return 3;
-    }
-    if (!(zipped ? tfx_mac_profile_check_pack(&pack, &profile) : tfx_mac_profile_check(game, &profile))) {
-        fprintf(stderr, "%s\n", profile.message);
-        tfx_mac_pack_free(&pack);
-        return 3;
-    }
-
+int tfx_sdl_run(const char *game, const char *store, tfx_mac_pack *pack,
+                bool fullscreen, bool no_audio) {
     SDL_Window *window = NULL;
     SDL_Renderer *renderer = NULL;
     SDL_Texture *texture = NULL;
@@ -212,16 +188,19 @@ int main(int argc, char **argv) {
     static tfx_mac_mixer mixer;
     tfx_mac_session session = {.now_us = now_us, .log = say};
     int result = 1;
+    SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+    if (fullscreen)
+        flags |= SDL_WINDOW_FULLSCREEN;
     if (!SDL_Init(SDL_INIT_VIDEO) ||
         !SDL_CreateWindowAndRenderer("TFX Enhanced", 960, 720,
-                                     SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY, &window, &renderer) ||
+                                     flags, &window, &renderer) ||
         !SDL_SetRenderLogicalPresentation(renderer, VIEW_W, VIEW_H, SDL_LOGICAL_PRESENTATION_LETTERBOX))
         goto done;
     texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, FRAME_W, FRAME_H);
     if (!texture || !SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST))
         goto done;
 
-    if (SDL_InitSubSystem(SDL_INIT_AUDIO)) {
+    if (!no_audio && SDL_InitSubSystem(SDL_INIT_AUDIO)) {
         const SDL_AudioSpec spec = {.format = SDL_AUDIO_F32, .channels = 2, .freq = AUDIO_RATE};
         audio = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, feed_audio, &mixer);
     }
@@ -230,12 +209,12 @@ int main(int argc, char **argv) {
         session.mixer = &mixer;
         if (!SDL_ResumeAudioStreamDevice(audio))
             fprintf(stderr, "SDL audio: %s\n", SDL_GetError());
-    } else {
+    } else if (!no_audio) {
         fprintf(stderr, "SDL audio: %s\n", SDL_GetError());
     }
 
-    session.files.pack = zipped ? &pack : NULL;
-    if (!tfx_mac_session_start(&session, zipped ? "" : game, store)) {
+    session.files.pack = pack;
+    if (!tfx_mac_session_start(&session, pack ? "" : game, store)) {
         fprintf(stderr, "%s\n", session.error[0] ? session.error : "Could not start the TFX core.");
         result = 3;
         goto done;
@@ -258,6 +237,5 @@ done:
     if (window)
         SDL_DestroyWindow(window);
     SDL_Quit();
-    tfx_mac_pack_free(&pack);
     return result;
 }

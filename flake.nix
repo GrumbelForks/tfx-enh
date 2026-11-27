@@ -24,7 +24,7 @@
             "-DTFX_CORE_INCLUDE_DIR=${lib.getDev tfxCore}/include"
           ];
           doCheck = true;
-          meta = lib.optionalAttrs (tfxCore != null) { mainProgram = "tfx-sdl"; };
+          meta.mainProgram = "tfx-sdl";
         };
     in {
       lib.mkPackage = mkPackage;
@@ -40,22 +40,6 @@
           default = pkgs.mkShell {
             nativeBuildInputs = [ pkgs.cmake ];
             buildInputs = [ pkgs.sdl3 ];
-          };
-        });
-
-      apps = forLinux (system:
-        let
-          pkgs = nixpkgs.legacyPackages.${system};
-          missingCore = pkgs.writeShellScriptBin "tfx-sdl" ''
-            echo "The SDL3 frontend requires a TFX game core package to run." >&2
-            echo "See the README for the lib.mkPackage Nix interface." >&2
-            exit 2
-          '';
-        in {
-          default = {
-            type = "app";
-            meta.description = "Show the native game core requirement";
-            program = "${missingCore}/bin/tfx-sdl";
           };
         });
     };
