@@ -90,6 +90,7 @@ def main():
     frontend.tfx_release_bind_pointer.argtypes = (ctypes.c_void_p, ctypes.c_void_p)
     frontend.tfx_release_bind_pointer.restype = None
     frontend.tfx_release_bind_pointer(poll, update)
+    release.bind_plan_zones()
     args = [os.fsencode(arg) for arg in ["tfx-sdl", *options]]
     argv = (ctypes.c_char_p * (len(args) + 1))(*args)
     frontend.tfx_linux_main.argtypes = (ctypes.c_int, ctypes.POINTER(ctypes.c_char_p))

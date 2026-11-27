@@ -152,6 +152,33 @@ class ReleaseImage:
     def address(self, name):
         return self.base + self.symbols["_" + name]
 
+    def bind_plan_zones(self):
+        # The planner's zone records still have the DOS layout: two 16-bit
+        # bounds and two 32-bit guest string addresses. The pinned native
+        # lookup treats them as 24-byte records with native string pointers.
+        read_byte = ctypes.CFUNCTYPE(ctypes.c_uint8, ctypes.c_void_p, ctypes.c_uint32)(
+            self.address("tfx_plan_rd8"))
+        guest_pointer = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p,
+                                        ctypes.c_uint32, ctypes.c_uint32)(
+            self.address("tfx_plan_p"))
+        zone_record = ctypes.c_uint32 * 3
+
+        @ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int, ctypes.c_int)
+        def zone_name(plan, x, y):
+            map_address = ctypes.c_uint32.from_address(plan + 0x2ec).value
+            tile = (x & 3) * 10000 + y * 50 + (x >> 2)
+            zone = read_byte(plan, map_address + 0x30f + tile)
+            table = ctypes.c_void_p.from_address(plan + 0xf68).value
+            for bounds, _, hover_name in (zone_record * 8).from_address(table):
+                if (bounds & 0xffff) <= zone <= (bounds >> 16):
+                    return guest_pointer(plan, hover_name, 1)
+            # The two fallback labels in the pinned image.
+            return self.base + (0x1a90ce if 0xc0 <= zone <= 0xcb else 0x1a90dc)
+
+        self.plan_zone_name = zone_name
+        self.redirect("tfx_plan_zone_name", zone_name,
+                      bytes.fromhex("55 48 89 e5 53 50 48 89 fb 89 f0 83 e0 03"))
+
     def select_save_script(self, script):
         # The macOS host's validator looks up this literal when reading
         # the pilot layout. The retail CD runs tfx.par instead.
