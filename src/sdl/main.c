@@ -3,6 +3,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
@@ -60,9 +61,23 @@ static const int keys[SDL_SCANCODE_COUNT] = {
     [SDL_SCANCODE_PAUSE] = TFX_KEY_PAUSE, [SDL_SCANCODE_PRINTSCREEN] = TFX_KEY_PRINT,
 };
 
-static uint64_t now_us(void *ctx) {
-    (void)ctx;
+typedef struct game_clock {
+    _Atomic uint64_t paused_us;
+} game_clock;
+
+typedef struct audio_output {
+    tfx_mac_mixer *mixer;
+    game_clock *clock;
+} audio_output;
+
+static uint64_t host_now_us(void) {
     return SDL_GetTicksNS() / 1000;
+}
+
+static uint64_t now_us(void *ctx) {
+    game_clock *clock = ctx;
+    uint64_t paused = atomic_load_explicit(&clock->paused_us, memory_order_relaxed);
+    return host_now_us() - paused;
 }
 
 static void say(void *ctx, const char *message) {
@@ -72,12 +87,13 @@ static void say(void *ctx, const char *message) {
 
 static void SDLCALL feed_audio(void *ctx, SDL_AudioStream *stream, int additional, int total) {
     (void)total;
+    audio_output *output = ctx;
     float samples[512 * 2];
     const int frame_bytes = 2 * sizeof(float);
     int frames = (additional + frame_bytes - 1) / frame_bytes;
     while (frames > 0) {
         int count = SDL_min(frames, 512);
-        tfx_mac_mixer_render(ctx, samples, (uint32_t)count, now_us(NULL));
+        tfx_mac_mixer_render(output->mixer, samples, (uint32_t)count, now_us(output->clock));
         if (!SDL_PutAudioStreamData(stream, samples, count * frame_bytes))
             return;
         frames -= count;
@@ -237,8 +253,12 @@ static int play(tfx_mac_session *session, SDL_Window *window, SDL_Renderer *rend
                     SDL_SetWindowTitle(window, "TFX Settings");
                     if (audio)
                         SDL_PauseAudioStreamDevice(audio);
+                    uint64_t pause_start = host_now_us();
                     tfx_sdl_settings_result settings =
                         tfx_sdl_settings(renderer, &session->files, session->default_cfg, true);
+                    game_clock *clock = session->clock_ctx;
+                    atomic_fetch_add_explicit(&clock->paused_us, host_now_us() - pause_start,
+                                              memory_order_relaxed);
                     if (settings == TFX_SETTINGS_SAVED) {
                         status = PLAY_RESTART;
                         quit = true;
@@ -377,8 +397,10 @@ int tfx_sdl_run(const char *game, const char *store, tfx_mac_pack *pack, const c
     SDL_AudioStream *audio = NULL;
     static tfx_mac_mixer mixer;
     static tfx_mac_cd cd;
+    game_clock clock = {0};
+    audio_output output = {.mixer = &mixer, .clock = &clock};
     tfx_mac_session session = {
-        .now_us = now_us, .log = say, .flow_script = flow_script,
+        .now_us = now_us, .clock_ctx = &clock, .log = say, .flow_script = flow_script,
         .default_cfg = "SOUNDFX=1\r\nMUSIC=1\r\nBLASTER=A220 I7 D1\r\n",
     };
     int result = 1;
@@ -412,7 +434,7 @@ int tfx_sdl_run(const char *game, const char *store, tfx_mac_pack *pack, const c
 
     if (!options->no_audio && SDL_InitSubSystem(SDL_INIT_AUDIO)) {
         const SDL_AudioSpec spec = {.format = SDL_AUDIO_F32, .channels = 2, .freq = AUDIO_RATE};
-        audio = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, feed_audio, &mixer);
+        audio = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, feed_audio, &output);
     }
     if (audio) {
         tfx_mac_mixer_init(&mixer, AUDIO_RATE, 20000);
