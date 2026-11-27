@@ -18,6 +18,7 @@ static void usage(FILE *out) {
           "  --game PATH      Installed TFX 2.0 CD folder or game ZIP (default: TFX_GAME)\n"
           "  --store DIR      Save and configuration directory (default: XDG paths)\n"
           "  --fullscreen     Start in fullscreen mode (Alt+Enter toggles it)\n"
+          "  --scale MODE     aspect, integer, stretch, or square (default: aspect)\n"
           "  --enhanced       Start in Enhanced 3D (Ctrl+Shift+G toggles it)\n"
           "  --settings       Edit settings and exit (Ctrl+Shift+C opens them in game)\n"
           "  --cd PATH        CUE sheet or CHD for CD audio (default: TFX_CD)\n"
@@ -32,6 +33,7 @@ int main(int argc, char **argv) {
         {"game", required_argument, NULL, 'g'},
         {"store", required_argument, NULL, 's'},
         {"fullscreen", no_argument, NULL, 'f'},
+        {"scale", required_argument, NULL, 'v'},
         {"enhanced", no_argument, NULL, 'e'},
         {"settings", no_argument, NULL, 'p'},
         {"cd", required_argument, NULL, 'd'},
@@ -51,6 +53,18 @@ int main(int argc, char **argv) {
         case 'g': game = optarg; break;
         case 's': store = optarg; break;
         case 'f': settings.fullscreen = true; break;
+        case 'v': {
+            static const char *const modes[] = {"aspect", "integer", "stretch", "square"};
+            size_t i = 0;
+            while (i < sizeof modes / sizeof modes[0] && strcmp(optarg, modes[i]))
+                i++;
+            if (i == sizeof modes / sizeof modes[0]) {
+                fprintf(stderr, "Unknown scale mode: %s\n", optarg);
+                return 2;
+            }
+            settings.scale = (tfx_scale_mode)i;
+            break;
+        }
         case 'e': settings.enhanced = true; break;
         case 'p': settings.settings = true; break;
         case 'd': settings.cd = optarg; break;

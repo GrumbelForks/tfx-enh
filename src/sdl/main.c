@@ -11,11 +11,10 @@
 #include "host/scancode.h"
 #include "frontend.h"
 #include "joystick.h"
-#include "present.h"
 #include "session.h"
 #include "settings.h"
 
-enum { FRAME_W = 320, FRAME_H = 200, VIEW_W = 640, VIEW_H = 480, AUDIO_RATE = 48000 };
+enum { FRAME_W = 320, FRAME_H = 200, VIEW_W = 640, AUDIO_RATE = 48000 };
 
 static const int keys[SDL_SCANCODE_COUNT] = {
     [SDL_SCANCODE_ESCAPE] = 0x01,
@@ -122,20 +121,32 @@ typedef struct mouse_state {
     uint16_t buttons;
 } mouse_state;
 
-static void mouse_position(tfx *core, SDL_Renderer *renderer, mouse_state *mouse, float x, float y) {
-    if (!SDL_RenderCoordinatesFromWindow(renderer, x, y, &x, &y))
+static tfx_rect game_rect(SDL_Renderer *renderer, tfx_scale_mode scale) {
+    int width, height;
+    if (!SDL_GetRenderOutputSize(renderer, &width, &height))
+        return (tfx_rect){0};
+    return tfx_present_fit(width, height, scale);
+}
+
+static void mouse_position(tfx *core, SDL_Renderer *renderer, mouse_state *mouse,
+                           float x, float y, tfx_scale_mode scale) {
+    tfx_rect rect = game_rect(renderer, scale);
+    if (rect.w <= 0 || rect.h <= 0 ||
+        !SDL_RenderCoordinatesFromWindow(renderer, x, y, &x, &y))
         return;
-    if (x >= 0 && x < VIEW_W && y >= 0 && y < VIEW_H)
+    if (x >= rect.x && x < rect.x + rect.w && y >= rect.y && y < rect.y + rect.h)
         SDL_HideCursor();
     else
         SDL_ShowCursor();
-    mouse->x = SDL_clamp(x, 0, VIEW_W - 1);
-    mouse->y = SDL_clamp(y * FRAME_H / VIEW_H, 0, FRAME_H - 1);
-    tfx_mouse(core, (uint16_t)mouse->x, (uint16_t)mouse->y, mouse->buttons);
+    uint16_t gx, gy;
+    tfx_present_mouse(rect, (int)x, (int)y, &gx, &gy);
+    mouse->x = gx;
+    mouse->y = gy;
+    tfx_mouse(core, gx, gy, mouse->buttons);
 }
 
 static void handle_mouse(tfx *core, SDL_Renderer *renderer, const SDL_Event *event,
-                         mouse_state *mouse, bool captured) {
+                         mouse_state *mouse, bool captured, tfx_scale_mode scale) {
     float x, y;
     if (event->type == SDL_EVENT_MOUSE_MOTION) {
         x = event->motion.x;
@@ -148,11 +159,13 @@ static void handle_mouse(tfx *core, SDL_Renderer *renderer, const SDL_Event *eve
         if (dx || dy)
             tfx_mouse_motion(core, dx, dy);
         if (captured) {
+            tfx_rect rect = game_rect(renderer, scale);
             float x0, y0, x1, y1;
-            if (SDL_RenderCoordinatesFromWindow(renderer, 0, 0, &x0, &y0) &&
+            if (rect.w > 0 && rect.h > 0 &&
+                SDL_RenderCoordinatesFromWindow(renderer, 0, 0, &x0, &y0) &&
                 SDL_RenderCoordinatesFromWindow(renderer, event->motion.xrel, event->motion.yrel, &x1, &y1)) {
-                mouse->x = SDL_clamp(mouse->x + x1 - x0, 0, VIEW_W - 1);
-                mouse->y = SDL_clamp(mouse->y + (y1 - y0) * FRAME_H / VIEW_H, 0, FRAME_H - 1);
+                mouse->x = SDL_clamp(mouse->x + (x1 - x0) * VIEW_W / rect.w, 0, VIEW_W - 1);
+                mouse->y = SDL_clamp(mouse->y + (y1 - y0) * FRAME_H / rect.h, 0, FRAME_H - 1);
             }
         }
     } else {
@@ -169,7 +182,7 @@ static void handle_mouse(tfx *core, SDL_Renderer *renderer, const SDL_Event *eve
     if (captured)
         tfx_mouse(core, (uint16_t)mouse->x, (uint16_t)mouse->y, mouse->buttons);
     else
-        mouse_position(core, renderer, mouse, x, y);
+        mouse_position(core, renderer, mouse, x, y, scale);
 }
 
 typedef struct enhanced_frame {
@@ -179,13 +192,8 @@ typedef struct enhanced_frame {
 } enhanced_frame;
 
 static SDL_Texture *render_enhanced(tfx_mac_session *session, SDL_Renderer *renderer,
-                                    enhanced_frame *frame) {
-    int w, h;
-    if (!SDL_GetRenderOutputSize(renderer, &w, &h))
-        return NULL;
-    tfx_mac_rect rect = tfx_mac_fit(w, h, TFX_MAC_FIT_ASPECT);
-    w = (int)rect.w;
-    h = (int)rect.h;
+                                   enhanced_frame *frame, tfx_rect rect) {
+    int w = rect.w, h = rect.h;
     if (w <= 0 || h <= 0 || w > INT32_MAX / 4 || (size_t)w > SIZE_MAX / 4 / (size_t)h)
         return NULL;
     if (frame->width != w || frame->height != h) {
@@ -216,7 +224,8 @@ static void update_window_title(SDL_Window *window, bool enhanced) {
 enum { PLAY_EXIT, PLAY_ERROR, PLAY_RESTART };
 
 static int play(tfx_mac_session *session, SDL_Window *window, SDL_Renderer *renderer,
-                SDL_Texture *texture, SDL_AudioStream *audio, bool *enhanced_mode) {
+                SDL_Texture *texture, SDL_AudioStream *audio, bool *enhanced_mode,
+                tfx_scale_mode scale) {
     bool enhanced = *enhanced_mode;
     uint8_t pixels[FRAME_W * FRAME_H * 4];
     tfx_keys_held held = {0};
@@ -287,7 +296,7 @@ static int play(tfx_mac_session *session, SDL_Window *window, SDL_Renderer *rend
                             if (!capture) {
                                 float x, y;
                                 SDL_GetMouseState(&x, &y);
-                                mouse_position(session->core, renderer, &mouse, x, y);
+                                mouse_position(session->core, renderer, &mouse, x, y, scale);
                             }
                         }
                     }
@@ -330,7 +339,7 @@ static int play(tfx_mac_session *session, SDL_Window *window, SDL_Renderer *rend
             case SDL_EVENT_MOUSE_MOTION:
             case SDL_EVENT_MOUSE_BUTTON_DOWN:
             case SDL_EVENT_MOUSE_BUTTON_UP:
-                handle_mouse(session->core, renderer, &event, &mouse, SDL_GetWindowRelativeMouseMode(window));
+                handle_mouse(session->core, renderer, &event, &mouse, SDL_GetWindowRelativeMouseMode(window), scale);
                 break;
             case SDL_EVENT_JOYSTICK_ADDED:
             case SDL_EVENT_JOYSTICK_REMOVED:
@@ -344,7 +353,7 @@ static int play(tfx_mac_session *session, SDL_Window *window, SDL_Renderer *rend
                 if (SDL_GetMouseFocus() == window && !SDL_GetWindowRelativeMouseMode(window)) {
                     float x, y;
                     SDL_GetMouseState(&x, &y);
-                    mouse_position(session->core, renderer, &mouse, x, y);
+                    mouse_position(session->core, renderer, &mouse, x, y, scale);
                 }
                 redraw = true;
                 break;
@@ -367,9 +376,12 @@ static int play(tfx_mac_session *session, SDL_Window *window, SDL_Renderer *rend
             have_frame = redraw = true;
         }
         if (redraw) {
-            SDL_Texture *frame = enhanced && have_frame ? render_enhanced(session, renderer, &highres) : NULL;
+            tfx_rect rect = game_rect(renderer, scale);
+            SDL_FRect destination = {rect.x, rect.y, rect.w, rect.h};
+            bool draw_frame = have_frame && rect.w > 0 && rect.h > 0;
+            SDL_Texture *frame = enhanced && draw_frame ? render_enhanced(session, renderer, &highres, rect) : NULL;
             if (!SDL_RenderClear(renderer) ||
-                (have_frame && !SDL_RenderTexture(renderer, frame ? frame : texture, NULL, NULL)) ||
+                (draw_frame && !SDL_RenderTexture(renderer, frame ? frame : texture, NULL, &destination)) ||
                 !SDL_RenderPresent(renderer)) {
                 status = 1;
                 break;
@@ -409,8 +421,7 @@ int tfx_sdl_run(const char *game, const char *store, tfx_mac_pack *pack, const c
         flags |= SDL_WINDOW_FULLSCREEN;
     if (!SDL_Init(SDL_INIT_VIDEO) ||
         !SDL_CreateWindowAndRenderer("TFX Enhanced", 960, 720,
-                                     flags, &window, &renderer) ||
-        !SDL_SetRenderLogicalPresentation(renderer, VIEW_W, VIEW_H, SDL_LOGICAL_PRESENTATION_LETTERBOX))
+                                     flags, &window, &renderer))
         goto done;
     update_window_title(window, options->enhanced);
     session.files.pack = pack;
@@ -461,7 +472,7 @@ int tfx_sdl_run(const char *game, const char *store, tfx_mac_pack *pack, const c
             goto done;
         }
         update_window_title(window, enhanced);
-        result = play(&session, window, renderer, texture, audio, &enhanced);
+        result = play(&session, window, renderer, texture, audio, &enhanced, options->scale);
         if (result == PLAY_RESTART) {
             tfx_mac_session_stop(&session);
             if (audio) {

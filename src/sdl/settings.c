@@ -111,7 +111,7 @@ static bool draw(SDL_Renderer *renderer, const int values[ROW_COUNT], int select
     return SDL_RenderPresent(renderer);
 }
 
-tfx_sdl_settings_result tfx_sdl_settings(SDL_Renderer *renderer, const tfx_mac_files *files,
+static tfx_sdl_settings_result edit_settings(SDL_Renderer *renderer, const tfx_mac_files *files,
                                         const char *default_cfg, bool in_game) {
     char config[CFG_LIMIT + 1];
     uint32_t size = tfx_mac_size(files, "TFX.CFG");
@@ -156,4 +156,15 @@ tfx_sdl_settings_result tfx_sdl_settings(SDL_Renderer *renderer, const tfx_mac_f
         }
     }
     return TFX_SETTINGS_ERROR;
+}
+
+
+tfx_sdl_settings_result tfx_sdl_settings(SDL_Renderer *renderer, const tfx_mac_files *files,
+                                        const char *default_cfg, bool in_game) {
+    if (!SDL_SetRenderLogicalPresentation(renderer, 640, 480, SDL_LOGICAL_PRESENTATION_LETTERBOX))
+        return TFX_SETTINGS_ERROR;
+    tfx_sdl_settings_result result = edit_settings(renderer, files, default_cfg, in_game);
+    if (!SDL_SetRenderLogicalPresentation(renderer, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED))
+        return TFX_SETTINGS_ERROR;
+    return result;
 }

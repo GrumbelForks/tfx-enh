@@ -121,6 +121,8 @@ or ZIP. Use `--store DIR` for an explicit save and configuration
 directory, `--fullscreen` to start fullscreen, or `--no-audio` to mute
 playback. Start Enhanced 3D with `--enhanced` or toggle it in game with
 Ctrl+Shift+G. The positional form `tfx-sdl PATH [SAVE_DIR]` also works.
+Use `--scale aspect` for a 4:3 picture, `integer` for whole 320×240
+multiples, `stretch` to fill the window, or `square` for square pixels.
 The cursor drawn by the game follows the desktop pointer over the game
 image. The desktop cursor reappears when you move outside the image.
 Press Ctrl+Shift+M to capture or release the mouse for flight. Switching

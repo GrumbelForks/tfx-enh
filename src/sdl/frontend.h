@@ -7,9 +7,11 @@
 #include <stdbool.h>
 
 #include "pack.h"
+#include "host/present.h"
 
 typedef struct tfx_sdl_options {
     const char *cd;
+    tfx_scale_mode scale;
     bool fullscreen, no_audio, enhanced, settings;
 } tfx_sdl_options;
 
