@@ -106,28 +106,27 @@ cmake --build build
 ctest --test-dir build
 ```
 
-On x86-64 Linux, run the Windows release through Wine with:
-
-```sh
-nix run . -- --game "/path/to/installed/TFX"
-```
-
-Use your patched TFX 2.0 CD installation, the folder containing
-`DID.DAT`, `TFX.DAT` and `START.EXE`. You can also pass `--check` to
-validate the files or `--cd /path/to/TFX.cue` for CD music. The Windows
-release uses Wine's Local AppData folder for its writable files by default.
-
 On Linux, `nix build` builds and tests the published host libraries and
 installs their headers. `nix develop` provides a C compiler and CMake.
 
-A Linux headless runner can also be built by passing
-`-DTFX_CORE_LIBRARY=/path/to/libtfx_core.a` and
-`-DTFX_CORE_INCLUDE_DIR=/path/to/private/src` to CMake. The library must
-provide the core API and the private configuration helpers. Run it as
-`tfx_headless /path/to/game - 100` to run 100 frames with the default
-Linux paths. The game folder or ZIP is supplied explicitly.
+On x86-64 and AArch64 Linux, `nix run` builds and starts the native
+headless runner with a locally supplied Linux game core:
 
-For the Linux headless runner, the default user paths are:
+```sh
+TFX_CORE_LIBRARY=/absolute/path/to/libtfx_core.a \
+TFX_CORE_INCLUDE_DIR=/absolute/path/to/private/src \
+  nix run --impure . -- /path/to/game - 100
+```
+
+Use a static library for your Linux architecture that provides the core
+API and private configuration helpers. The include directory must
+contain `config/cfg.h`, `config/joycal.h` and `core/stick.h`. Nix imports
+the library and include directory into its store. For a local CMake
+build, set the same two paths with `-D` and run
+`tfx_headless /path/to/game - 100`. Both commands run 100 frames with
+the default Linux paths. Supply the game folder or ZIP explicitly.
+
+On Linux, the default user paths are:
 
 - Savegames, pilot logs, scores, recordings, and their history go in
   `$XDG_STATE_HOME/tfx-enh` (default `$HOME/.local/state/tfx-enh`).
