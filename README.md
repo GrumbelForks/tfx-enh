@@ -140,9 +140,12 @@ For a disc image, Nix extracts the data track, runs the original installer
 unattended in DOSBox during the build, and adds `DID.DAT` from the disc.
 For an installed copy, point the input at the folder containing
 `DID.DAT`, `TFX.DAT` and `START.EXE`. Nix copies the input into its store.
-Saves and configuration use the usual writable paths. In a core-enabled
-build, omit `--check` to play natively. Pass `--game PATH` to select a
-different installed copy for one run.
+Omit `--check` to play. A core-enabled build starts the native SDL3
+frontend. With the public build and a BIN/CUE input, running with no game
+arguments starts the original DOS game in DOSBox. It keeps its writable
+installation and saves in `$XDG_STATE_HOME/tfx-enh/dos-cd-2.01/drive/TFX`
+(default `$HOME/.local/state/tfx-enh/dos-cd-2.01/drive/TFX`).
+Pass `--check` to validate the installation or `--help` for SDL3 options.
 
 A flake that supplies a Linux core package can expose the complete
 program as its default package:

@@ -24,21 +24,25 @@
         in
           if gameData == null || lib.isDerivation gameData ||
             lib.hasSuffix ".zip" (lib.toLower (toString gameData)) || hasArchive || cues == []
-          then gameData
+          then { path = gameData; fromDisc = false; }
           else if builtins.length cues != 1 then
             throw "The tfxgame CD input must contain exactly one CUE file."
-          else pkgs.runCommand "tfx-ocean-cd-2.01" {
-            nativeBuildInputs = with pkgs; [ python3 xorriso dosbox xvfb-run xdotool ];
-          } ''
-            export HOME="$PWD/home"
-            mkdir "$HOME"
-            python3 ${./nix/tfx-data-track.py} ${lib.escapeShellArg "${gameData}/${builtins.head cues}"} tfx.iso
-            xvfb-run -a bash ${./nix/install-tfx-cd.sh}
-          '';
+          else {
+            fromDisc = true;
+            path = pkgs.runCommand "tfx-ocean-cd-2.01" {
+              nativeBuildInputs = with pkgs; [ python3 xorriso dosbox xvfb-run xdotool ];
+            } ''
+              export HOME="$PWD/home"
+              mkdir "$HOME"
+              python3 ${./nix/tfx-data-track.py} ${lib.escapeShellArg "${gameData}/${builtins.head cues}"} tfx.iso
+              xvfb-run -a bash ${./nix/install-tfx-cd.sh}
+            '';
+          };
       mkPackage = { system, tfxCore ? null, gameData ? defaultGameData }:
         let
           pkgs = nixpkgs.legacyPackages.${system};
           preparedGame = prepareGameData pkgs gameData;
+          useDosLauncher = tfxCore == null && preparedGame.fromDisc;
         in pkgs.stdenv.mkDerivation {
           pname = if tfxCore == null then "tfx-enh-host" else "tfx-enh";
           version = "0-unstable";
@@ -51,9 +55,15 @@
           ];
           doCheck = true;
           postFixup = lib.optionalString (gameData != null) ''
-            wrapProgram "$out/bin/tfx-sdl" --set TFX_GAME ${lib.escapeShellArg (toString preparedGame)}
+            wrapProgram "$out/bin/tfx-sdl" --set TFX_GAME ${lib.escapeShellArg (toString preparedGame.path)}
+          '' + lib.optionalString useDosLauncher ''
+            makeWrapper ${pkgs.bash}/bin/bash "$out/bin/tfx-launch" \
+              --add-flags ${./nix/launch-tfx-dos.sh} \
+              --set TFX_GAME ${lib.escapeShellArg (toString preparedGame.path)} \
+              --set TFX_SDL "$out/bin/tfx-sdl" \
+              --prefix PATH : ${lib.makeBinPath [ pkgs.coreutils pkgs.util-linux pkgs.dosbox ]}
           '';
-          meta.mainProgram = "tfx-sdl";
+          meta.mainProgram = if useDosLauncher then "tfx-launch" else "tfx-sdl";
         };
     in {
       lib.mkPackage = mkPackage;
