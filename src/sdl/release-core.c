@@ -16,7 +16,8 @@
 #define CORE_PROCEDURES(X) \
     X(void, tfx_destroy, (tfx *game), (game)) \
     X(void, tfx_key, (tfx *game, uint8_t key), (game, key)) \
-    X(void, tfx_mouse_motion, (tfx *game, int32_t dx, int32_t dy), (game, dx, dy))
+    X(void, tfx_mouse_motion, (tfx *game, int32_t dx, int32_t dy), (game, dx, dy)) \
+    X(void, tfx_stick, (tfx *game, int present, const uint16_t count[4], uint8_t buttons), (game, present, count, buttons))
 
 #define DECLARE(result, name, args, call) static result (*release_##name) args;
 CORE_FUNCTIONS(DECLARE)

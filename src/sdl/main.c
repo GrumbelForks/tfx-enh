@@ -9,6 +9,7 @@
 
 #include "host/scancode.h"
 #include "frontend.h"
+#include "joystick.h"
 #include "present.h"
 #include "session.h"
 
@@ -99,7 +100,9 @@ static void handle_key(tfx *core, tfx_keys_held *held, const SDL_KeyboardEvent *
 }
 
 typedef struct mouse_state {
-    uint16_t x, y, buttons;
+    float x, y;
+    float carry_x, carry_y;
+    uint16_t buttons;
 } mouse_state;
 
 static void mouse_position(tfx *core, SDL_Renderer *renderer, mouse_state *mouse, float x, float y) {
@@ -109,17 +112,32 @@ static void mouse_position(tfx *core, SDL_Renderer *renderer, mouse_state *mouse
         SDL_HideCursor();
     else
         SDL_ShowCursor();
-    mouse->x = (uint16_t)SDL_clamp(x, 0, VIEW_W - 1);
-    mouse->y = (uint16_t)SDL_clamp(y * FRAME_H / VIEW_H, 0, FRAME_H - 1);
-    tfx_mouse(core, mouse->x, mouse->y, mouse->buttons);
+    mouse->x = SDL_clamp(x, 0, VIEW_W - 1);
+    mouse->y = SDL_clamp(y * FRAME_H / VIEW_H, 0, FRAME_H - 1);
+    tfx_mouse(core, (uint16_t)mouse->x, (uint16_t)mouse->y, mouse->buttons);
 }
 
-static void handle_mouse(tfx *core, SDL_Renderer *renderer, const SDL_Event *event, mouse_state *mouse) {
+static void handle_mouse(tfx *core, SDL_Renderer *renderer, const SDL_Event *event,
+                         mouse_state *mouse, bool captured) {
     float x, y;
     if (event->type == SDL_EVENT_MOUSE_MOTION) {
         x = event->motion.x;
         y = event->motion.y;
-        tfx_mouse_motion(core, (int)event->motion.xrel, (int)event->motion.yrel);
+        mouse->carry_x += event->motion.xrel;
+        mouse->carry_y += event->motion.yrel;
+        int dx = (int)mouse->carry_x, dy = (int)mouse->carry_y;
+        mouse->carry_x -= dx;
+        mouse->carry_y -= dy;
+        if (dx || dy)
+            tfx_mouse_motion(core, dx, dy);
+        if (captured) {
+            float x0, y0, x1, y1;
+            if (SDL_RenderCoordinatesFromWindow(renderer, 0, 0, &x0, &y0) &&
+                SDL_RenderCoordinatesFromWindow(renderer, event->motion.xrel, event->motion.yrel, &x1, &y1)) {
+                mouse->x = SDL_clamp(mouse->x + x1 - x0, 0, VIEW_W - 1);
+                mouse->y = SDL_clamp(mouse->y + (y1 - y0) * FRAME_H / VIEW_H, 0, FRAME_H - 1);
+            }
+        }
     } else {
         x = event->button.x;
         y = event->button.y;
@@ -131,7 +149,10 @@ static void handle_mouse(tfx *core, SDL_Renderer *renderer, const SDL_Event *eve
         else
             mouse->buttons &= (uint16_t)~mask;
     }
-    mouse_position(core, renderer, mouse, x, y);
+    if (captured)
+        tfx_mouse(core, (uint16_t)mouse->x, (uint16_t)mouse->y, mouse->buttons);
+    else
+        mouse_position(core, renderer, mouse, x, y);
 }
 
 typedef struct enhanced_frame {
@@ -172,6 +193,9 @@ static int play(tfx_mac_session *session, SDL_Window *window, SDL_Renderer *rend
     uint8_t pixels[FRAME_W * FRAME_H * 4];
     tfx_keys_held held = {0};
     mouse_state mouse = {.x = VIEW_W / 2, .y = FRAME_H / 2};
+    tfx_sdl_joystick joystick = {0};
+    if (SDL_WasInit(SDL_INIT_GAMEPAD))
+        tfx_sdl_joystick_open(&joystick);
     bool have_frame = false;
     enhanced_frame highres = {0};
     int status = 0;
@@ -186,6 +210,24 @@ static int play(tfx_mac_session *session, SDL_Window *window, SDL_Renderer *rend
                 quit = true;
                 break;
             case SDL_EVENT_KEY_DOWN:
+                if (event.key.scancode == SDL_SCANCODE_M &&
+                    (event.key.mod & SDL_KMOD_CTRL) && (event.key.mod & SDL_KMOD_SHIFT)) {
+                    if (!event.key.repeat) {
+                        bool capture = !SDL_GetWindowRelativeMouseMode(window);
+                        if (!SDL_SetWindowRelativeMouseMode(window, capture))
+                            fprintf(stderr, "SDL mouse capture: %s\n", SDL_GetError());
+                        else {
+                            fprintf(stderr, "Mouse %s.\n", capture ? "captured" : "released");
+                            mouse.carry_x = mouse.carry_y = 0;
+                            if (!capture) {
+                                float x, y;
+                                SDL_GetMouseState(&x, &y);
+                                mouse_position(session->core, renderer, &mouse, x, y);
+                            }
+                        }
+                    }
+                    break;
+                }
                 if (event.key.scancode == SDL_SCANCODE_G &&
                     (event.key.mod & SDL_KMOD_CTRL) && (event.key.mod & SDL_KMOD_SHIFT)) {
                     if (!event.key.repeat) {
@@ -210,22 +252,29 @@ static int play(tfx_mac_session *session, SDL_Window *window, SDL_Renderer *rend
                 uint8_t bytes[2 * 128 * 2 + 4];
                 int count = tfx_keys_release_all(&held, bytes, sizeof bytes);
                 send_keys(session->core, bytes, count);
+                if (SDL_GetWindowRelativeMouseMode(window))
+                    SDL_SetWindowRelativeMouseMode(window, false);
                 mouse.buttons = 0;
-                tfx_mouse(session->core, mouse.x, mouse.y, 0);
+                mouse.carry_x = mouse.carry_y = 0;
+                tfx_mouse(session->core, (uint16_t)mouse.x, (uint16_t)mouse.y, 0);
                 SDL_ShowCursor();
                 break;
             }
             case SDL_EVENT_MOUSE_MOTION:
             case SDL_EVENT_MOUSE_BUTTON_DOWN:
             case SDL_EVENT_MOUSE_BUTTON_UP:
-                handle_mouse(session->core, renderer, &event, &mouse);
+                handle_mouse(session->core, renderer, &event, &mouse, SDL_GetWindowRelativeMouseMode(window));
+                break;
+            case SDL_EVENT_JOYSTICK_ADDED:
+            case SDL_EVENT_JOYSTICK_REMOVED:
+                tfx_sdl_joystick_open(&joystick);
                 break;
             case SDL_EVENT_WINDOW_MOUSE_LEAVE:
                 SDL_ShowCursor();
                 break;
             case SDL_EVENT_WINDOW_MOUSE_ENTER:
             case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED: {
-                if (SDL_GetMouseFocus() == window) {
+                if (SDL_GetMouseFocus() == window && !SDL_GetWindowRelativeMouseMode(window)) {
                     float x, y;
                     SDL_GetMouseState(&x, &y);
                     mouse_position(session->core, renderer, &mouse, x, y);
@@ -240,6 +289,7 @@ static int play(tfx_mac_session *session, SDL_Window *window, SDL_Renderer *rend
         }
         if (quit)
             break;
+        tfx_sdl_joystick_send(&joystick, session->core, (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) != 0);
         int result = tfx_mac_session_pump(session, 8000);
         if (result & TFX_MAC_SHOWN) {
             tfx_mac_session_rgba(session, pixels);
@@ -264,6 +314,9 @@ static int play(tfx_mac_session *session, SDL_Window *window, SDL_Renderer *rend
     }
     SDL_DestroyTexture(highres.texture);
     SDL_free(highres.pixels);
+    tfx_sdl_joystick_close(&joystick);
+    if (SDL_GetWindowRelativeMouseMode(window))
+        SDL_SetWindowRelativeMouseMode(window, false);
     SDL_ShowCursor();
     return status;
 }
@@ -289,6 +342,8 @@ int tfx_sdl_run(const char *game, const char *store, tfx_mac_pack *pack, const c
     texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, FRAME_W, FRAME_H);
     if (!texture || !SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST))
         goto done;
+    if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD))
+        fprintf(stderr, "SDL joystick: %s\n", SDL_GetError());
 
     if (!options->no_audio && SDL_InitSubSystem(SDL_INIT_AUDIO)) {
         const SDL_AudioSpec spec = {.format = SDL_AUDIO_F32, .channels = 2, .freq = AUDIO_RATE};

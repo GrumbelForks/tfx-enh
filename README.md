@@ -123,6 +123,14 @@ playback. Start Enhanced 3D with `--enhanced` or toggle it in game with
 Ctrl+Shift+G. The positional form `tfx-sdl PATH [SAVE_DIR]` also works.
 The cursor drawn by the game follows the desktop pointer over the game
 image. The desktop cursor reappears when you move outside the image.
+Press Ctrl+Shift+M to capture or release the mouse for flight. Switching
+away from the window releases capture.
+
+SDL3 uses the first available joystick or gamepad. For a raw joystick,
+axes 1–4 map to roll, pitch, rudder and throttle, and the first four
+buttons map to the DOS game port. A mapped gamepad uses the left stick,
+right stick X, right trigger, and face buttons. Select joystick control
+in the game's settings when using a controller.
 
 The Linux host defaults to Sound Blaster effects and SB/CD music when
 there is no `TFX.CFG`. It uses the CUE from a BIN/CUE flake input for CD
