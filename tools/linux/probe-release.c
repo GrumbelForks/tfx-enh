@@ -53,7 +53,68 @@ static int write_frame(const char *path, const uint8_t *pixels, const uint8_t *p
     return fclose(out) == 0 && ok;
 }
 
-int tfx_probe_run(const char *game, const char *output,
+typedef tfx_step_result (*step_fn)(tfx *);
+typedef const uint8_t *(*frame_fn)(const tfx *, const uint8_t **);
+typedef void (*key_fn)(tfx *, uint8_t);
+
+enum { CHECKPOINT_MS = 3900, REPLAY_MS = 5000 };
+
+static uint64_t frame_hash(const uint8_t *data, size_t size, uint64_t hash) {
+    for (size_t i = 0; i < size; i++)
+        hash = (hash ^ data[i]) * UINT64_C(1099511628211);
+    return hash;
+}
+
+static int replay(probe_host *host, tfx *core, step_fn step, frame_fn frame, key_fn key,
+                  uint64_t *trace, int escape) {
+    int frames = 0;
+    for (unsigned i = 0; i < REPLAY_MS; i++) {
+        unsigned ms = CHECKPOINT_MS + i;
+        host->clock_us = 1000000 + ms * 1000;
+        if (escape && ms == 4000)
+            key(core, 0x01);
+        if (escape && ms == 4010)
+            key(core, 0x81);
+        tfx_step_result result = step(core);
+        if (result == TFX_STEP_ENDED)
+            return 0;
+        trace[i] = result;
+        if (result == TFX_STEP_FRAME) {
+            const uint8_t *palette = NULL;
+            const uint8_t *pixels = frame(core, &palette);
+            trace[i] = frame_hash(palette, 768, frame_hash(pixels, 64000, UINT64_C(14695981039346656037)));
+            frames++;
+        }
+    }
+    return frames;
+}
+
+static int test_rewind(probe_host *host, tfx *core, step_fn step, frame_fn frame, key_fn key,
+                       int (*checkpoint)(int)) {
+    uint64_t reference[REPLAY_MS], trace[REPLAY_MS];
+    for (unsigned ms = 0; ms < CHECKPOINT_MS; ms++, host->clock_us += 1000) {
+        if (step(core) == TFX_STEP_ENDED)
+            return 0;
+    }
+    if (!checkpoint(1))
+        return 0;
+    int frames = replay(host, core, step, frame, key, reference, 1);
+    if (!frames || !checkpoint(0) || !replay(host, core, step, frame, key, trace, 0) ||
+        !memcmp(reference, trace, sizeof trace)) {
+        fputs("Rewind test could not distinguish the alternate input branch.\n", stderr);
+        return 0;
+    }
+    if (!checkpoint(0) || replay(host, core, step, frame, key, trace, 1) != frames ||
+        memcmp(reference, trace, sizeof trace)) {
+        fputs("Restored run differs from the original replay.\n", stderr);
+        return 0;
+    }
+    printf("Rewind passed: alternate input changed the run, and replay matched "
+           "%d frames and all %d step results.\n", frames, REPLAY_MS);
+    return 1;
+}
+
+int tfx_probe_run(const char *game, const char *output, int (*checkpoint)(int),
                   tfx *(*create)(const tfx_host *, const tfx_config *),
                   tfx_step_result (*step)(tfx *),
                   const uint8_t *(*frame)(const tfx *, const uint8_t **),
@@ -76,6 +137,15 @@ int tfx_probe_run(const char *game, const char *output,
     if (!core) {
         fputs("The released game code could not create a session.\n", stderr);
         return 3;
+    }
+    if (checkpoint) {
+        int ok = test_rewind(&host, core, step, frame, key, checkpoint);
+        const uint8_t *palette = NULL;
+        const uint8_t *pixels = frame(core, &palette);
+        if (ok && output)
+            ok = write_frame(output, pixels, palette);
+        destroy(core);
+        return ok ? 0 : 3;
     }
     unsigned frames = 0;
     const uint8_t *pixels = NULL;
