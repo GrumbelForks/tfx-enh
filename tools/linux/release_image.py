@@ -146,3 +146,21 @@ class ReleaseImage:
 
     def address(self, name):
         return self.base + self.symbols["_" + name]
+
+    def select_save_script(self, script):
+        # The macOS host's validator looks up this literal when reading
+        # the pilot layout. The retail CD runs tfx.par instead.
+        offset = 0x1a51da
+        baseline = b"C:\\TFX\\cd_demo.par\0"
+        retail = b"C:\\TFX\\tfx.par\0".ljust(len(baseline), b"\0")
+        if script not in (b"tfx", b"cd_demo"):
+            raise ValueError("Unsupported pilot script for the pinned release.")
+        if self.memory[offset:offset + len(baseline)] not in (baseline, retail):
+            raise ValueError("Could not identify the pinned release's pilot script path.")
+        address = self.base + offset
+        page = address & -mmap.PAGESIZE
+        if self.protect(page, mmap.PAGESIZE, mmap.PROT_READ | mmap.PROT_WRITE):
+            raise OSError("Could not update the pilot validator's script path.")
+        self.memory[offset:offset + len(baseline)] = retail if script == b"tfx" else baseline
+        if self.protect(page, mmap.PAGESIZE, mmap.PROT_READ | mmap.PROT_EXEC):
+            raise OSError("Could not restore the pilot validator's page permissions.")

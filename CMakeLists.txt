@@ -71,6 +71,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     if(TFX_RELEASE_CORE)
       enable_language(ASM)
       add_library(tfx-sdl-release SHARED src/sdl/cli.c src/sdl/release-core.c
+        src/sdl/saves.c src/sdl/release-saves.c
         src/sdl/release-stack-x86_64.S mac/session.c)
       target_compile_definitions(tfx-sdl-release PRIVATE TFX_HAVE_CORE TFX_RELEASE_CORE main=tfx_linux_main)
       target_link_libraries(tfx-sdl-release PRIVATE tfx_sdl_frontend tfx_posix SDL3::SDL3)
@@ -98,6 +99,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 
     if(TFX_SDL3)
       target_compile_definitions(tfx-sdl PRIVATE TFX_HAVE_CORE)
+      target_sources(tfx-sdl PRIVATE src/sdl/saves.c src/sdl/native-saves.c mac/userdata.c)
+      target_include_directories(tfx-sdl PRIVATE "${TFX_CORE_INCLUDE_DIR}")
       target_link_libraries(tfx-sdl PRIVATE tfx_sdl_frontend tfx_session SDL3::SDL3)
     endif()
   endif()

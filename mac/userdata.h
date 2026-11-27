@@ -54,6 +54,7 @@ typedef struct tfx_mac_user_flow {
 
 /* 1 loaded; 0 (the release's layout, no node check) when it cannot be */
 int tfx_mac_user_flow_load(tfx_mac_user_flow *fl, const tfx_mac_files *f);
+int tfx_mac_user_flow_load_script(tfx_mac_user_flow *fl, const tfx_mac_files *f, const char *flow_script);
 
 /* the game's reading of the file: 1 accepted, else 0 and why */
 int tfx_mac_user_check(const tfx_mac_user_flow *fl, const char *name, const uint8_t *data, size_t len, char *why,

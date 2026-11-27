@@ -171,6 +171,15 @@ as an MT-32 emulator. The software bank uses General MIDI instruments.
 Use `--log FILE` to append startup information and runtime diagnostics to
 a file. The startup guide remains visible on stdout.
 
+To move saves between platforms, run `nix run . -- --game PATH --export DIR`
+to copy pilots, pilot logs, settings, high scores, and recordings to a
+separate directory. Export validates each file and leaves existing destination
+files in place. To install a file, run
+`nix run . -- --game PATH --import FILE`. Import validates against the
+selected game edition and retains a previous version when replacing a file.
+Keep the original game filenames, such as `TFXSAV.0`. Both commands accept
+`--store DIR` and exit without opening the game.
+
 Use `nix run . -- --help` to list options and
 `nix run . -- --check --game /path/to/game` to validate game files.
 Help and validation are available in the public build.

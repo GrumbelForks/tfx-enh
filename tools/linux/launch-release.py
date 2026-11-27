@@ -37,6 +37,20 @@ def main():
     frontend.tfx_release_bind.restype = ctypes.c_int
     if not frontend.tfx_release_bind(resolve):
         return 1
+    script_type = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_char_p)
+
+    @script_type
+    def select_save_script(script):
+        try:
+            release.select_save_script(script)
+            return 1
+        except (OSError, ValueError) as error:
+            print(error, file=sys.stderr)
+            return 0
+
+    frontend.tfx_release_bind_saves.argtypes = (resolve_type, script_type)
+    frontend.tfx_release_bind_saves.restype = None
+    frontend.tfx_release_bind_saves(resolve, select_save_script)
     poll = release.redirect("tfx_pointer_poll", frontend.tfx_release_pointer_poll,
                             bytes.fromhex("55 48 89 e5 53 50 48 89 fb 66 c7 45 f4 00 00"))
     update = release.redirect("tfx_pointer_update", frontend.tfx_release_pointer_update,
