@@ -7,7 +7,6 @@
 #include <stdatomic.h>
 
 #define CORE_FUNCTIONS(X) \
-    X(tfx *, tfx_create, (const tfx_host *host, const tfx_config *config), (host, config)) \
     X(tfx_step_result, tfx_step, (tfx *game), (game)) \
     X(const uint8_t *, tfx_frame, (const tfx *game, const uint8_t **dac), (game, dac)) \
     X(int, tfx_enhanced, (tfx *game, int w, int h), (game, w, h)) \
@@ -22,6 +21,8 @@
 #define DECLARE(result, name, args, call) static result (*release_##name) args;
 CORE_FUNCTIONS(DECLARE)
 CORE_PROCEDURES(DECLARE)
+static tfx *(*release_tfx_create)(const tfx_host *, const tfx_config *);
+void tfx_release_state_reset(void);
 static void (*release_tfx_mouse)(tfx *, uint16_t, uint16_t, uint16_t);
 static _Atomic unsigned menu_position = 160 | (100 << 16);
 
@@ -80,7 +81,15 @@ void tfx_mouse(tfx *game, uint16_t x, uint16_t y, uint16_t buttons) {
     release_tfx_mouse(game, x, y, buttons);
 }
 
+tfx *tfx_create(const tfx_host *host, const tfx_config *config) {
+    tfx_release_state_reset();
+    return release_tfx_create(host, config);
+}
+
 int tfx_release_bind(void *(*resolve)(const char *name)) {
+    release_tfx_create = (tfx *(*)(const tfx_host *, const tfx_config *))resolve("tfx_create");
+    if (!release_tfx_create)
+        return 0;
 #define BIND(result, name, args, call) \
     release_##name = (result (*) args)resolve(#name); \
     if (!release_##name) return 0;

@@ -4,9 +4,9 @@
 // The pinned core uses this pair to unwind its game fiber. Keep the
 // continuation in the game's stack image independent of libc's pointer guard.
 .text
-.globl tfx_probe_setjmp
-.type tfx_probe_setjmp, @function
-tfx_probe_setjmp:
+.globl tfx_release_state_setjmp
+.type tfx_release_state_setjmp, @function
+tfx_release_state_setjmp:
     movq %rbx, 0(%rdi)
     movq %rbp, 8(%rdi)
     movq %r12, 16(%rdi)
@@ -19,11 +19,11 @@ tfx_probe_setjmp:
     movq %rax, 56(%rdi)
     xorl %eax, %eax
     ret
-.size tfx_probe_setjmp, .-tfx_probe_setjmp
+.size tfx_release_state_setjmp, .-tfx_release_state_setjmp
 
-.globl tfx_probe_longjmp
-.type tfx_probe_longjmp, @function
-tfx_probe_longjmp:
+.globl tfx_release_state_longjmp
+.type tfx_release_state_longjmp, @function
+tfx_release_state_longjmp:
     movl $1, %eax
     testl %esi, %esi
     cmovnel %esi, %eax
@@ -35,6 +35,6 @@ tfx_probe_longjmp:
     movq 40(%rdi), %r15
     movq 48(%rdi), %rsp
     jmp *56(%rdi)
-.size tfx_probe_longjmp, .-tfx_probe_longjmp
+.size tfx_release_state_longjmp, .-tfx_release_state_longjmp
 
 .section .note.GNU-stack,"",@progbits

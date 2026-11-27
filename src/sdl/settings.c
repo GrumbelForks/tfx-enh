@@ -89,7 +89,7 @@ static int save_values(const tfx_mac_files *files, const char *config,
 }
 
 static bool draw(SDL_Renderer *renderer, const int values[ROW_COUNT], int selected, bool in_game,
-                 const char *message) {
+                 bool states, const char *message) {
     SDL_SetRenderDrawColor(renderer, 15, 22, 31, 255);
     if (!SDL_RenderClear(renderer))
         return false;
@@ -98,21 +98,29 @@ static bool draw(SDL_Renderer *renderer, const int values[ROW_COUNT], int select
     SDL_RenderDebugText(renderer, 24, 24, "TFX Settings");
     for (int i = 0; i < ROW_COUNT; i++) {
         SDL_SetRenderDrawColor(renderer, i == selected ? 124 : 230, 237, 245, 255);
-        SDL_RenderDebugTextFormat(renderer, 24, 56 + i * 19, "%c %-8s %s",
+        SDL_RenderDebugTextFormat(renderer, 24, 51 + i * 16, "%c %-8s %s",
                                   i == selected ? '>' : ' ', rows[i].key, rows[i].choices[values[i]]);
     }
+    if (states) {
+        SDL_SetRenderDrawColor(renderer, selected == ROW_COUNT ? 124 : 230, 237, 245, 255);
+        SDL_RenderDebugTextFormat(renderer, 24, 155, "%c Save State", selected == ROW_COUNT ? '>' : ' ');
+        SDL_SetRenderDrawColor(renderer, selected == ROW_COUNT + 1 ? 124 : 230, 237, 245, 255);
+        SDL_RenderDebugTextFormat(renderer, 24, 171, "%c Load State", selected == ROW_COUNT + 1 ? '>' : ' ');
+    }
     SDL_SetRenderDrawColor(renderer, 230, 237, 245, 255);
-    SDL_RenderDebugText(renderer, 24, 181, "Up/Down: select  Left/Right: change");
-    SDL_RenderDebugText(renderer, 24, 196,
+    SDL_RenderDebugText(renderer, 24, 188, "Up/Down: select  Left/Right: change");
+    SDL_RenderDebugText(renderer, 24, 202,
+                        states && selected >= ROW_COUNT ? "Enter: activate   Esc: back" :
                         in_game ? "Enter: save and restart   Esc: back" : "Enter: save   Esc: cancel");
     if (message)
-        SDL_RenderDebugText(renderer, 24, 214, message);
+        SDL_RenderDebugText(renderer, 24, 218, message);
     SDL_SetRenderScale(renderer, 1, 1);
     return SDL_RenderPresent(renderer);
 }
 
 static tfx_sdl_settings_result edit_settings(SDL_Renderer *renderer, const tfx_mac_files *files,
-                                        const char *default_cfg, bool in_game) {
+                                        const char *default_cfg, bool in_game,
+                                        tfx_sdl_state_action state_action, void *state_ctx) {
     char config[CFG_LIMIT + 1];
     uint32_t size = tfx_mac_size(files, "TFX.CFG");
     if (size > CFG_LIMIT || (size && !tfx_mac_read(files, "TFX.CFG", (uint8_t *)config, size))) {
@@ -127,25 +135,37 @@ static tfx_sdl_settings_result edit_settings(SDL_Renderer *renderer, const tfx_m
     read_values(config, original);
     memcpy(values, original, sizeof values);
     int selected = 0;
+    int row_count = ROW_COUNT + (state_action ? 2 : 0);
     const char *message = NULL;
     SDL_Event event;
-    while (draw(renderer, values, selected, in_game, message) && SDL_WaitEvent(&event)) {
+    while (draw(renderer, values, selected, in_game, state_action != NULL, message) && SDL_WaitEvent(&event)) {
         if (event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED)
             return TFX_SETTINGS_CLOSE;
         if (event.type != SDL_EVENT_KEY_DOWN)
             continue;
         switch (event.key.scancode) {
-        case SDL_SCANCODE_UP: selected = (selected + ROW_COUNT - 1) % ROW_COUNT; break;
-        case SDL_SCANCODE_DOWN: selected = (selected + 1) % ROW_COUNT; break;
+        case SDL_SCANCODE_UP: selected = (selected + row_count - 1) % row_count; break;
+        case SDL_SCANCODE_DOWN: selected = (selected + 1) % row_count; break;
         case SDL_SCANCODE_LEFT:
-            values[selected] = (values[selected] + rows[selected].count - 1) % rows[selected].count;
+            if (selected < ROW_COUNT)
+                values[selected] = (values[selected] + rows[selected].count - 1) % rows[selected].count;
             break;
         case SDL_SCANCODE_RIGHT:
-            values[selected] = (values[selected] + 1) % rows[selected].count;
+            if (selected < ROW_COUNT)
+                values[selected] = (values[selected] + 1) % rows[selected].count;
             break;
         case SDL_SCANCODE_ESCAPE: return TFX_SETTINGS_CANCEL;
         case SDL_SCANCODE_RETURN:
         case SDL_SCANCODE_KP_ENTER:
+            if (event.key.repeat)
+                break;
+            if (selected >= ROW_COUNT) {
+                bool save = selected == ROW_COUNT;
+                if (state_action(state_ctx, save))
+                    return save ? TFX_SETTINGS_CANCEL : TFX_SETTINGS_STATE_LOADED;
+                message = save ? "State save failed. See the log." : "State unavailable. See the log.";
+                break;
+            }
             if (!memcmp(original, values, sizeof values))
                 return TFX_SETTINGS_CANCEL;
             if (save_values(files, config, original, values))
@@ -160,10 +180,11 @@ static tfx_sdl_settings_result edit_settings(SDL_Renderer *renderer, const tfx_m
 
 
 tfx_sdl_settings_result tfx_sdl_settings(SDL_Renderer *renderer, const tfx_mac_files *files,
-                                        const char *default_cfg, bool in_game) {
+                                        const char *default_cfg, bool in_game,
+                                        tfx_sdl_state_action state_action, void *state_ctx) {
     if (!SDL_SetRenderLogicalPresentation(renderer, 640, 480, SDL_LOGICAL_PRESENTATION_LETTERBOX))
         return TFX_SETTINGS_ERROR;
-    tfx_sdl_settings_result result = edit_settings(renderer, files, default_cfg, in_game);
+    tfx_sdl_settings_result result = edit_settings(renderer, files, default_cfg, in_game, state_action, state_ctx);
     if (!SDL_SetRenderLogicalPresentation(renderer, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED))
         return TFX_SETTINGS_ERROR;
     return result;

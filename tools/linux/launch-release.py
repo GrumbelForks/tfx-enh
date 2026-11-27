@@ -11,6 +11,7 @@ import sys
 import tempfile
 
 from release_image import ReleaseImage, x86_slice
+from release_state import FixedSnapshotImage, StateSlot
 
 
 def main():
@@ -21,7 +22,38 @@ def main():
         data = x86_slice(binary_zip)
         binary = Path(directory) / "tfx-x86"
         binary.write_bytes(data)
-        release = ReleaseImage(data, binary, objdump, frontend)
+        try:
+            release = FixedSnapshotImage(data, binary, objdump, frontend)
+        except OSError as error:
+            print(f"Save states unavailable: {error}", file=sys.stderr)
+            release = ReleaseImage(data, binary, objdump, frontend)
+
+    if isinstance(release, FixedSnapshotImage):
+        slot = StateSlot(release)
+        state_type = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_int, ctypes.c_void_p, ctypes.c_size_t,
+                                     ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p,
+                                     ctypes.POINTER(ctypes.c_uint64))
+
+        @state_type
+        def exchange_state(save, core, host_size, store, game, flow, clock):
+            path = Path(os.fsdecode(store)) / "quick.tfxstate"
+            identity = [os.path.realpath(os.fsdecode(game)), os.fsdecode(flow or b"cd_demo")]
+            try:
+                if save:
+                    slot.save(path, identity, core, clock[0])
+                    print(f"State saved to {path}", file=sys.stderr)
+                else:
+                    clock[0], _ = slot.load(path, identity, core, host_size)
+                    print(f"State loaded from {path}", file=sys.stderr)
+            except (MemoryError, OSError, ValueError) as error:
+                operation = "save" if save else "load"
+                print(f"Could not {operation} state: {error}", file=sys.stderr)
+                return 0
+            return 1
+
+        frontend.tfx_sdl_bind_state.argtypes = (state_type,)
+        frontend.tfx_sdl_bind_state.restype = None
+        frontend.tfx_sdl_bind_state(exchange_state)
 
     resolve_type = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_char_p)
 

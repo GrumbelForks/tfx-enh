@@ -72,7 +72,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
       enable_language(ASM)
       add_library(tfx-sdl-release SHARED src/sdl/cli.c src/sdl/release-core.c
         src/sdl/saves.c src/sdl/release-saves.c
-        src/sdl/release-stack-x86_64.S mac/session.c)
+        src/sdl/release-stack-x86_64.S src/sdl/release-jump-x86_64.S
+        src/sdl/release-state.c mac/session.c)
       target_compile_definitions(tfx-sdl-release PRIVATE TFX_HAVE_CORE TFX_RELEASE_CORE main=tfx_linux_main)
       target_link_libraries(tfx-sdl-release PRIVATE tfx_sdl_frontend tfx_posix SDL3::SDL3)
       install(TARGETS tfx-sdl-release LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})

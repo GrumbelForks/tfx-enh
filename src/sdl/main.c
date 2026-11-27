@@ -62,7 +62,7 @@ static const int keys[SDL_SCANCODE_COUNT] = {
 };
 
 typedef struct game_clock {
-    _Atomic uint64_t paused_us;
+    _Atomic uint64_t offset_us;
 } game_clock;
 
 typedef struct audio_output {
@@ -76,8 +76,8 @@ static uint64_t host_now_us(void) {
 
 static uint64_t now_us(void *ctx) {
     game_clock *clock = ctx;
-    uint64_t paused = atomic_load_explicit(&clock->paused_us, memory_order_relaxed);
-    return host_now_us() - paused;
+    uint64_t offset = atomic_load_explicit(&clock->offset_us, memory_order_relaxed);
+    return host_now_us() + offset;
 }
 
 static void say(void *ctx, const char *message) {
@@ -222,11 +222,42 @@ static void update_window_title(SDL_Window *window, bool enhanced) {
     SDL_SetWindowTitle(window, title);
 }
 
+static tfx_sdl_state_io state_io;
+
+void tfx_sdl_bind_state(tfx_sdl_state_io callback) {
+    state_io = callback;
+}
+
+typedef struct {
+    tfx_mac_session *session;
+    const char *game;
+    uint64_t clock;
+} state_action;
+
+static bool exchange_state(void *ctx, bool save) {
+    state_action *action = ctx;
+    tfx_mac_session *session = action->session;
+    return state_io(save, session->core, sizeof(tfx_host), session->files.store, action->game,
+                    session->flow_script, &action->clock) != 0;
+}
+
+static void reset_audio(tfx_mac_session *session, SDL_AudioStream *audio) {
+    if (!audio)
+        return;
+    tfx_mac_mixer_reset(session->mixer);
+    if (session->cd) {
+        pthread_mutex_lock(&session->mixer->lock);
+        tfx_mac_cd_stop(session->cd);
+        pthread_mutex_unlock(&session->mixer->lock);
+    }
+    SDL_ClearAudioStream(audio);
+}
+
 enum { PLAY_EXIT, PLAY_ERROR, PLAY_RESTART };
 
 static int play(tfx_mac_session *session, SDL_Window *window, SDL_Renderer *renderer,
                 SDL_Texture *texture, SDL_AudioStream *audio, bool *enhanced_mode,
-                tfx_scale_mode scale, tfx_sdl_joystick *joystick) {
+                tfx_scale_mode scale, tfx_sdl_joystick *joystick, const char *game) {
     bool enhanced = *enhanced_mode;
     uint8_t pixels[FRAME_W * FRAME_H * 4];
     tfx_keys_held held = {0};
@@ -262,18 +293,30 @@ static int play(tfx_mac_session *session, SDL_Window *window, SDL_Renderer *rend
                     SDL_SetWindowTitle(window, "TFX Settings");
                     if (audio)
                         SDL_PauseAudioStreamDevice(audio);
-                    uint64_t pause_start = host_now_us();
-                    tfx_sdl_settings_result settings =
-                        tfx_sdl_settings(renderer, &session->files, session->default_cfg, true);
                     game_clock *clock = session->clock_ctx;
-                    atomic_fetch_add_explicit(&clock->paused_us, host_now_us() - pause_start,
-                                              memory_order_relaxed);
+                    state_action action = {session, game, now_us(clock)};
+                    tfx_sdl_settings_result settings =
+                        tfx_sdl_settings(renderer, &session->files, session->default_cfg, true,
+                                        state_io && have_frame ? exchange_state : NULL, &action);
+                    atomic_store_explicit(&clock->offset_us, action.clock - host_now_us(),
+                                          memory_order_relaxed);
                     if (settings == TFX_SETTINGS_SAVED) {
                         status = PLAY_RESTART;
                         quit = true;
                     } else if (settings == TFX_SETTINGS_CLOSE) {
                         quit = true;
                     } else {
+                        if (settings == TFX_SETTINGS_STATE_LOADED) {
+                            reset_audio(session, audio);
+                            tfx_mouse(session->core, (uint16_t)mouse.x, (uint16_t)mouse.y, 0);
+                            if (!enhanced)
+                                tfx_enhanced(session->core, 0, 0);
+                            tfx_mac_session_rgba(session, pixels);
+                            if (!SDL_UpdateTexture(texture, NULL, pixels, FRAME_W * 4)) {
+                                status = PLAY_ERROR;
+                                quit = true;
+                            }
+                        }
                         if (audio)
                             SDL_ResumeAudioStreamDevice(audio);
                         tfx_sdl_joystick_open(joystick);
@@ -413,7 +456,7 @@ static void print_startup(FILE *out, const tfx_mac_session *session, const char 
              "  Esc             Exit without saving\n", out);
     } else {
         fputs("  Ctrl+Shift+M    Grab or release the mouse for flight. Switching windows releases it.\n"
-             "  Ctrl+Shift+C    Open the control panel. Enter saves and restarts, Esc resumes.\n"
+             "  Ctrl+Shift+C    Open the control panel. Esc resumes.\n"
              "  Ctrl+Shift+G    Toggle Enhanced 3D at the viewport's resolution.\n"
              "  Alt+Enter       Toggle fullscreen.\n", out);
     }
@@ -464,7 +507,7 @@ int tfx_sdl_run(const char *game, const char *store, tfx_mac_pack *pack, const c
             print_startup(stdout, &session, game, NULL, true);
             if (options->log)
                 print_startup(stderr, &session, game, NULL, true);
-            result = tfx_sdl_settings(renderer, &session.files, session.default_cfg, false) ==
+            result = tfx_sdl_settings(renderer, &session.files, session.default_cfg, false, NULL, NULL) ==
                 TFX_SETTINGS_ERROR ? 3 : 0;
         }
         goto done;
@@ -518,15 +561,11 @@ int tfx_sdl_run(const char *game, const char *store, tfx_mac_pack *pack, const c
             first_start = false;
         }
         update_window_title(window, enhanced);
-        result = play(&session, window, renderer, texture, audio, &enhanced, options->scale, &joystick);
+        result = play(&session, window, renderer, texture, audio, &enhanced, options->scale, &joystick, game);
         if (result == PLAY_RESTART) {
             tfx_mac_session_stop(&session);
             if (audio) {
-                tfx_mac_mixer_reset(&mixer);
-                pthread_mutex_lock(&mixer.lock);
-                tfx_mac_cd_stop(&cd);
-                pthread_mutex_unlock(&mixer.lock);
-                SDL_ClearAudioStream(audio);
+                reset_audio(&session, audio);
                 SDL_ResumeAudioStreamDevice(audio);
             }
         }

@@ -63,7 +63,7 @@
           doCheck = true;
           postFixup = lib.optionalString useReleaseCore ''
             mkdir -p "$out/share/tfx-enh"
-            install -m644 "$src/tools/linux/"{launch-release,release_image}.py "$out/share/tfx-enh/"
+            install -m644 "$src/tools/linux/"{launch-release,release_image,release_state}.py "$out/share/tfx-enh/"
             makeWrapper ${pkgs.python3}/bin/python3 "$out/bin/tfx-sdl" \
               --add-flags "$out/share/tfx-enh/launch-release.py" \
               --add-flags "${macRelease} $out/lib/libtfx-sdl-release.so ${pkgs.llvm}/bin/llvm-objdump"

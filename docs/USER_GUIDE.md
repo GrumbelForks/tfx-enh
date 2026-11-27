@@ -131,6 +131,14 @@ a system examination and the game's credits. **SAVE** stores your choices in
 `SAVE\TFX.CFG` and restarts the game with them; **QUIT** returns to the game
 unchanged.
 
+On the Linux x86-64 SDL release, the in-game panel also has **Save State**
+and **Load State**. Select a row with the arrow keys and press Enter. Save
+State replaces one slot in the save directory. Load State resumes it, even
+after restarting with the same build and game installation. The slot is
+local to this installation and can become incompatible after an update.
+Loading clears queued audio. Keep using TFX's own pilot saves for progress
+you want to carry across builds.
+
 **Roland music** (LAPC1 or SCC1) is sent as MIDI to a Windows MIDI device:
 by default Windows' own *Microsoft GS Wavetable Synth*. For the real MT-32
 sound, connect an MT-32 or run an MT-32 emulator that provides a MIDI
