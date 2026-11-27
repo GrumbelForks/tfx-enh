@@ -93,8 +93,22 @@ int tfx_mac_session_start(tfx_mac_session *s, const char *root, const char *stor
     }
 #ifdef __linux__
     s->files.config[0] = 0;
-    if (!*store && !tfx_linux_user_paths(&s->files, s->error, sizeof s->error))
-        return 0;
+    if (!*store) {
+        if (!tfx_linux_user_paths(&s->files, s->error, sizeof s->error))
+            return 0;
+        if (s->flow_script && !strcmp(s->flow_script, "tfx")) {
+            static const char suffix[] = "/cd-2.01";
+            size_t state_len = strlen(s->files.store);
+            size_t config_len = strlen(s->files.config);
+            if (state_len + sizeof suffix > sizeof s->files.store ||
+                config_len + sizeof suffix > sizeof s->files.config) {
+                snprintf(s->error, sizeof s->error, "The edition's XDG paths are too long.");
+                return 0;
+            }
+            memcpy(s->files.store + state_len, suffix, sizeof suffix);
+            memcpy(s->files.config + config_len, suffix, sizeof suffix);
+        }
+    }
 #endif
     if (!tfx_mac_store_ready(&s->files, s->error, sizeof s->error)) {
         say(s, "store", s->error);
@@ -108,8 +122,9 @@ int tfx_mac_session_start(tfx_mac_session *s, const char *root, const char *stor
                   .getenv = h_getenv, .audio_port = h_audio_port, .pcm = h_pcm, .print = h_print, .diag = h_diag};
     if (s->cd)
         h.cd_track = h_cd_track, h.cd_play = h_cd_play, h.cd_stop = h_cd_stop, h.cd_heard = h_cd_heard;
-    static const char *argv[] = {"TFX.EXE", "cd_demo"};
-    tfx_config cfg = {2, argv};
+    s->core_argv[0] = "TFX.EXE";
+    s->core_argv[1] = s->flow_script ? s->flow_script : "cd_demo";
+    tfx_config cfg = {2, s->core_argv};
     s->core = tfx_create(&h, &cfg);
     return s->core != NULL;
 }

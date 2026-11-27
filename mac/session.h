@@ -3,8 +3,8 @@
  * turn. Portable C, so the app (app.m) and the headless runner
  * (mac/headless.c) run the game the same way.
  *
- * The game is run the way TFX.BAT starts it ("start cd_demo": TFX.EXE
- * with the flow script cd_demo); the DID variable is C:\TFX, which the
+ * The game runs the flow script selected by the installation's TFX.BAT.
+ * The DID variable is C:\TFX, which the
  * files map onto the original folder. The music devices' port writes go
  * to the mixer's music (M05: the OPL2, the MPU-401's MIDI); with a CD
  * image the machine has a CD-ROM drive and its audio plays through the
@@ -29,6 +29,8 @@ typedef struct tfx_mac_session {
     void (*log)(void *ctx, const char *message); /* the original's prints and the core's reports */
     void *log_ctx;
     tfx_mac_cd *cd;                  /* the CD image (NULL: no drive); used with a mixer */
+    const char *flow_script;        /* NULL: cd_demo */
+    const char *core_argv[2];
     tfx *core;
     char audio[512];                 /* the devices TFX.CFG selects, described at the start */
     uint64_t frames;                 /* frames shown */

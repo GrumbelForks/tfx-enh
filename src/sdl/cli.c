@@ -90,7 +90,8 @@ int main(int argc, char **argv) {
     }
 #ifdef TFX_HAVE_CORE
     else {
-        result = tfx_sdl_run(game, store ? store : "", zipped ? &pack : NULL, fullscreen, no_audio);
+        result = tfx_sdl_run(game, store ? store : "", zipped ? &pack : NULL, profile.flow_script,
+                             fullscreen, no_audio);
     }
 #endif
     tfx_mac_pack_free(&pack);

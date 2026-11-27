@@ -179,14 +179,14 @@ static int play(tfx_mac_session *session, SDL_Window *window, SDL_Renderer *rend
     }
 }
 
-int tfx_sdl_run(const char *game, const char *store, tfx_mac_pack *pack,
+int tfx_sdl_run(const char *game, const char *store, tfx_mac_pack *pack, const char *flow_script,
                 bool fullscreen, bool no_audio) {
     SDL_Window *window = NULL;
     SDL_Renderer *renderer = NULL;
     SDL_Texture *texture = NULL;
     SDL_AudioStream *audio = NULL;
     static tfx_mac_mixer mixer;
-    tfx_mac_session session = {.now_us = now_us, .log = say};
+    tfx_mac_session session = {.now_us = now_us, .log = say, .flow_script = flow_script};
     int result = 1;
     SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
     if (fullscreen)

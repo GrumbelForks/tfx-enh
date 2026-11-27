@@ -122,6 +122,13 @@ Use `nix run . -- --help` to list options and
 `nix run . -- --check --game /path/to/game` to validate game files.
 Help and validation are available in the public build.
 
+The Linux host recognizes the original reference installation and the
+Ocean 2.01 CD with the verified resource archive. Install 2.01 from the
+CD, then copy `DID.DAT` from the CD root into the installed folder.
+The Linux host selects the `tfx` startup script for this edition. Its
+default state and configuration live in a `cd-2.01` subdirectory of the
+usual XDG paths.
+
 You can also use your installed TFX folder as the default game path through
 the optional `tfxgame` flake input:
 

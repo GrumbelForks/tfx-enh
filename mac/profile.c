@@ -74,6 +74,8 @@ typedef int (*probe_fn)(void *ctx, const char *dos, long long *size, char hex[65
 
 static int check(probe_fn probe, void *ctx, tfx_mac_profile *p) {
     char text[1024];
+    const char *edition = "TFX, Ocean CD edition (1995)";
+    const char *flow_script = "cd_demo";
     for (size_t i = 0; i < sizeof KNOWN / sizeof KNOWN[0]; i++) {
         const struct known *k = &KNOWN[i];
         long long size = 0;
@@ -92,6 +94,17 @@ static int check(probe_fn probe, void *ctx, tfx_mac_profile *p) {
             }
             continue;
         }
+#ifdef __linux__
+        /* The 2.01 CD uses the same TFX.DAT and START.EXE as the
+         * baseline, but ships a different archive and starts with tfx. */
+        if (!strcmp(k->dos, "DID.DAT") && size == 11450048 &&
+            !strcmp(hex, "e534c24868c45009f045232619a067f44f8a6d7019af44692dcc6c9872d9a2dd")) {
+            edition = "TFX, Ocean CD edition 2.01";
+            flow_script = "tfx";
+            p->matched++;
+            continue;
+        }
+#endif
         if (size == k->size && !hex[0]) {
             p->differ++;
             if (k->required) {
@@ -113,8 +126,10 @@ static int check(probe_fn probe, void *ctx, tfx_mac_profile *p) {
         }
         p->matched++;
     }
-    if (p->status == TFX_MAC_BASELINE)
-        snprintf(p->edition, sizeof p->edition, "TFX, Ocean CD edition (1995)");
+    if (p->status == TFX_MAC_BASELINE) {
+        snprintf(p->edition, sizeof p->edition, "%s", edition);
+        p->flow_script = flow_script;
+    }
     return p->status == TFX_MAC_BASELINE;
 }
 

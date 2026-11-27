@@ -157,7 +157,7 @@ int main(int argc, char **argv) {
         return 3;
     }
     fprintf(stderr, "profile: %s\n", prof.edition);
-    tfx_mac_session s = {.now_us = now, .log = say};
+    tfx_mac_session s = {.now_us = now, .log = say, .flow_script = prof.flow_script};
     static tfx_mac_mixer mix;
     static tfx_mac_cd cd;
     const char *av = getenv("TFX_HEADLESS_AUDIO"), *cue = getenv("TFX_HEADLESS_CUE"), *wav_path = getenv("TFX_HEADLESS_WAV");

@@ -2,7 +2,8 @@
  * original release? The installed files of the Ocean CD edition (1995)
  * are known by size and SHA-256 (analysis/env-macos/custody-after.json);
  * the three the core cannot start without (DID.DAT, TFX.DAT and
- * START.EXE, whose device blocks the music uses) must match, the others
+ * START.EXE, whose device blocks the music uses) must match a known
+ * release, the others
  * are only counted. Files the game writes (TFX.CFG, the pilots, saves)
  * go to the user store and are not checked. Nothing is written. */
 #ifndef TFX_MAC_PROFILE_H
@@ -23,6 +24,7 @@ typedef struct tfx_mac_profile {
     tfx_mac_profile_status status;
     char message[1024]; /* what is wrong and what to do (empty for the baseline) */
     char edition[64];   /* the baseline's name */
+    const char *flow_script; /* the DOS batch file's script name */
     int matched, differ, absent; /* the known files: same, different, absent */
 } tfx_mac_profile;
 
