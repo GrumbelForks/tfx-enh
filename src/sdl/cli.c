@@ -27,6 +27,9 @@ static void usage(FILE *out) {
           "  --midi PORT      Send Roland MIDI to an ALSA client:port\n"
           "  --soundfont FILE Use a different SoundFont for software MIDI\n"
           "  --log FILE       Append startup information and diagnostics to FILE\n"
+          "  --controllers FILE   Map and calibrate axes and buttons across devices\n"
+          "  --list-controllers   List SDL controllers and exit\n"
+          "  --calibrate SELECTOR:AXIS   Measure a controller axis and exit\n"
           "  --no-audio       Start without audio output\n"
           "  --check          Validate the game files and exit\n"
           "  -h, --help       Show this help and exit\n",
@@ -45,6 +48,9 @@ int main(int argc, char **argv) {
         {"midi", required_argument, NULL, 'm'},
         {"soundfont", required_argument, NULL, 'b'},
         {"log", required_argument, NULL, 'l'},
+        {"controllers", required_argument, NULL, 'j'},
+        {"list-controllers", no_argument, NULL, 'i'},
+        {"calibrate", required_argument, NULL, 'k'},
         {"no-audio", no_argument, NULL, 'a'},
         {"check", no_argument, NULL, 'c'},
         {"help", no_argument, NULL, 'h'},
@@ -54,6 +60,8 @@ int main(int argc, char **argv) {
     const char *store = NULL;
     tfx_sdl_options settings = {0};
     bool check = false;
+    bool list_controllers = false;
+    const char *calibrate = NULL;
 
     int option;
     while ((option = getopt_long(argc, argv, "h", options, NULL)) != -1) {
@@ -79,11 +87,26 @@ int main(int argc, char **argv) {
         case 'm': settings.midi_port = optarg; break;
         case 'b': settings.soundfont = optarg; break;
         case 'l': settings.log = optarg; break;
+        case 'j': settings.controllers = optarg; break;
+        case 'i': list_controllers = true; break;
+        case 'k': calibrate = optarg; break;
         case 'a': settings.no_audio = true; break;
         case 'c': check = true; break;
         case 'h': usage(stdout); return 0;
         default: usage(stderr); return 2;
         }
+    }
+    if (list_controllers || calibrate) {
+        if ((list_controllers && calibrate) || optind != argc) {
+            usage(stderr);
+            return 2;
+        }
+#ifdef TFX_HAVE_CORE
+        return tfx_sdl_joystick_inspect(calibrate);
+#else
+        fputs("Controller tools require the SDL game build.\n", stderr);
+        return 2;
+#endif
     }
     if (!game && optind < argc) {
         game = argv[optind++];

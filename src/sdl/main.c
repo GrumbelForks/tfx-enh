@@ -226,14 +226,13 @@ enum { PLAY_EXIT, PLAY_ERROR, PLAY_RESTART };
 
 static int play(tfx_mac_session *session, SDL_Window *window, SDL_Renderer *renderer,
                 SDL_Texture *texture, SDL_AudioStream *audio, bool *enhanced_mode,
-                tfx_scale_mode scale) {
+                tfx_scale_mode scale, tfx_sdl_joystick *joystick) {
     bool enhanced = *enhanced_mode;
     uint8_t pixels[FRAME_W * FRAME_H * 4];
     tfx_keys_held held = {0};
     mouse_state mouse = {.x = VIEW_W / 2, .y = FRAME_H / 2};
-    tfx_sdl_joystick joystick = {0};
     if (SDL_WasInit(SDL_INIT_GAMEPAD))
-        tfx_sdl_joystick_open(&joystick);
+        tfx_sdl_joystick_open(joystick);
     bool have_frame = false;
     enhanced_frame highres = {0};
     int status = 0;
@@ -277,7 +276,7 @@ static int play(tfx_mac_session *session, SDL_Window *window, SDL_Renderer *rend
                     } else {
                         if (audio)
                             SDL_ResumeAudioStreamDevice(audio);
-                        tfx_sdl_joystick_open(&joystick);
+                        tfx_sdl_joystick_open(joystick);
                         update_window_title(window, enhanced);
                     }
                     SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
@@ -344,7 +343,7 @@ static int play(tfx_mac_session *session, SDL_Window *window, SDL_Renderer *rend
                 break;
             case SDL_EVENT_JOYSTICK_ADDED:
             case SDL_EVENT_JOYSTICK_REMOVED:
-                tfx_sdl_joystick_open(&joystick);
+                tfx_sdl_joystick_open(joystick);
                 break;
             case SDL_EVENT_WINDOW_MOUSE_LEAVE:
                 SDL_ShowCursor();
@@ -366,7 +365,7 @@ static int play(tfx_mac_session *session, SDL_Window *window, SDL_Renderer *rend
         }
         if (quit)
             break;
-        tfx_sdl_joystick_send(&joystick, session->core, (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) != 0);
+        tfx_sdl_joystick_send(joystick, session->core, (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) != 0);
         int result = tfx_mac_session_pump(session, 8000);
         if (result & TFX_MAC_SHOWN) {
             tfx_mac_session_rgba(session, pixels);
@@ -394,7 +393,6 @@ static int play(tfx_mac_session *session, SDL_Window *window, SDL_Renderer *rend
     }
     SDL_DestroyTexture(highres.texture);
     SDL_free(highres.pixels);
-    tfx_sdl_joystick_close(&joystick);
     if (SDL_GetWindowRelativeMouseMode(window))
         SDL_SetWindowRelativeMouseMode(window, false);
     SDL_ShowCursor();
@@ -437,6 +435,7 @@ int tfx_sdl_run(const char *game, const char *store, tfx_mac_pack *pack, const c
     SDL_Texture *texture = NULL;
     SDL_AudioStream *audio = NULL;
     tfx_sdl_roland *roland = NULL;
+    tfx_sdl_joystick joystick = {0};
     static tfx_mac_mixer mixer;
     static tfx_mac_cd cd;
     game_clock clock = {0};
@@ -501,6 +500,10 @@ int tfx_sdl_run(const char *game, const char *store, tfx_mac_pack *pack, const c
     }
 
     bool enhanced = options->enhanced;
+    if (options->controllers && !tfx_sdl_joystick_load(&joystick, options->controllers)) {
+        result = 2;
+        goto done;
+    }
     bool first_start = true;
     do {
         if (!tfx_mac_session_start(&session, root, store)) {
@@ -515,7 +518,7 @@ int tfx_sdl_run(const char *game, const char *store, tfx_mac_pack *pack, const c
             first_start = false;
         }
         update_window_title(window, enhanced);
-        result = play(&session, window, renderer, texture, audio, &enhanced, options->scale);
+        result = play(&session, window, renderer, texture, audio, &enhanced, options->scale, &joystick);
         if (result == PLAY_RESTART) {
             tfx_mac_session_stop(&session);
             if (audio) {
@@ -530,6 +533,7 @@ int tfx_sdl_run(const char *game, const char *store, tfx_mac_pack *pack, const c
     } while (result == PLAY_RESTART);
 
 done:
+    tfx_sdl_joystick_close(&joystick);
     if (result == 1)
         fprintf(stderr, "SDL video: %s\n", SDL_GetError());
     if (session.core)

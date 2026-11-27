@@ -140,6 +140,26 @@ buttons map to the DOS game port. A mapped gamepad uses the left stick,
 right stick X, right trigger, and face buttons. Select joystick control
 in the game's settings when using a controller.
 
+For separate HOTAS devices, run `nix run . -- --list-controllers` to see
+their SDL GUIDs and zero-based indices. Run
+`nix run . -- --calibrate SELECTOR:AXIS` to measure an axis. Use its output
+in a text profile, then start the game with `--controllers FILE`:
+
+```text
+# role    device axis    min center   max invert
+roll         0    0   -29000    100  30100  0
+pitch        0    1   -30000   -200  29000  1
+rudder       2    0   -28000      0  28000  0
+throttle     1    0   -32000 -32000  32000  0
+# role    device button
+button1      0    0
+```
+
+Each device field accepts a GUID or a listed index. Use GUIDs for uniquely
+identified devices that should reconnect after unplugging. Use indices
+to distinguish devices with identical GUIDs. Axis and button numbers
+start at zero. Set the last axis field to `1` to invert the axis.
+
 The Linux host defaults to Sound Blaster effects and SB/CD music when
 there is no `TFX.CFG`. It uses the CUE from a BIN/CUE flake input for CD
 music. To supply audio separately, pass `--cd /path/to/TFX.cue` or a CHD.
