@@ -1,0 +1,263 @@
+// SPDX-FileCopyrightText: Ingo Ruhnke <grumbel@gmail.com>
+// SPDX-License-Identifier: MIT
+
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_main.h>
+
+#include <stdio.h>
+#include <string.h>
+#include <strings.h>
+
+#include "host/scancode.h"
+#include "pack.h"
+#include "profile.h"
+#include "session.h"
+
+enum { FRAME_W = 320, FRAME_H = 200, VIEW_W = 640, VIEW_H = 480, AUDIO_RATE = 48000 };
+
+static const int keys[SDL_SCANCODE_COUNT] = {
+    [SDL_SCANCODE_ESCAPE] = 0x01,
+    [SDL_SCANCODE_1] = 0x02, [SDL_SCANCODE_2] = 0x03, [SDL_SCANCODE_3] = 0x04,
+    [SDL_SCANCODE_4] = 0x05, [SDL_SCANCODE_5] = 0x06, [SDL_SCANCODE_6] = 0x07,
+    [SDL_SCANCODE_7] = 0x08, [SDL_SCANCODE_8] = 0x09, [SDL_SCANCODE_9] = 0x0a,
+    [SDL_SCANCODE_0] = 0x0b, [SDL_SCANCODE_MINUS] = 0x0c, [SDL_SCANCODE_EQUALS] = 0x0d,
+    [SDL_SCANCODE_BACKSPACE] = 0x0e, [SDL_SCANCODE_TAB] = 0x0f,
+    [SDL_SCANCODE_Q] = 0x10, [SDL_SCANCODE_W] = 0x11, [SDL_SCANCODE_E] = 0x12,
+    [SDL_SCANCODE_R] = 0x13, [SDL_SCANCODE_T] = 0x14, [SDL_SCANCODE_Y] = 0x15,
+    [SDL_SCANCODE_U] = 0x16, [SDL_SCANCODE_I] = 0x17, [SDL_SCANCODE_O] = 0x18,
+    [SDL_SCANCODE_P] = 0x19, [SDL_SCANCODE_LEFTBRACKET] = 0x1a, [SDL_SCANCODE_RIGHTBRACKET] = 0x1b,
+    [SDL_SCANCODE_RETURN] = 0x1c, [SDL_SCANCODE_LCTRL] = 0x1d,
+    [SDL_SCANCODE_A] = 0x1e, [SDL_SCANCODE_S] = 0x1f, [SDL_SCANCODE_D] = 0x20,
+    [SDL_SCANCODE_F] = 0x21, [SDL_SCANCODE_G] = 0x22, [SDL_SCANCODE_H] = 0x23,
+    [SDL_SCANCODE_J] = 0x24, [SDL_SCANCODE_K] = 0x25, [SDL_SCANCODE_L] = 0x26,
+    [SDL_SCANCODE_SEMICOLON] = 0x27, [SDL_SCANCODE_APOSTROPHE] = 0x28, [SDL_SCANCODE_GRAVE] = 0x29,
+    [SDL_SCANCODE_LSHIFT] = 0x2a, [SDL_SCANCODE_BACKSLASH] = 0x2b,
+    [SDL_SCANCODE_Z] = 0x2c, [SDL_SCANCODE_X] = 0x2d, [SDL_SCANCODE_C] = 0x2e,
+    [SDL_SCANCODE_V] = 0x2f, [SDL_SCANCODE_B] = 0x30, [SDL_SCANCODE_N] = 0x31,
+    [SDL_SCANCODE_M] = 0x32, [SDL_SCANCODE_COMMA] = 0x33, [SDL_SCANCODE_PERIOD] = 0x34,
+    [SDL_SCANCODE_SLASH] = 0x35, [SDL_SCANCODE_RSHIFT] = 0x36, [SDL_SCANCODE_KP_MULTIPLY] = 0x37,
+    [SDL_SCANCODE_LALT] = 0x38, [SDL_SCANCODE_SPACE] = 0x39, [SDL_SCANCODE_CAPSLOCK] = 0x3a,
+    [SDL_SCANCODE_F1] = 0x3b, [SDL_SCANCODE_F2] = 0x3c, [SDL_SCANCODE_F3] = 0x3d,
+    [SDL_SCANCODE_F4] = 0x3e, [SDL_SCANCODE_F5] = 0x3f, [SDL_SCANCODE_F6] = 0x40,
+    [SDL_SCANCODE_F7] = 0x41, [SDL_SCANCODE_F8] = 0x42, [SDL_SCANCODE_F9] = 0x43,
+    [SDL_SCANCODE_F10] = 0x44, [SDL_SCANCODE_NUMLOCKCLEAR] = 0x45, [SDL_SCANCODE_SCROLLLOCK] = 0x46,
+    [SDL_SCANCODE_KP_7] = 0x47, [SDL_SCANCODE_KP_8] = 0x48, [SDL_SCANCODE_KP_9] = 0x49,
+    [SDL_SCANCODE_KP_MINUS] = 0x4a, [SDL_SCANCODE_KP_4] = 0x4b, [SDL_SCANCODE_KP_5] = 0x4c,
+    [SDL_SCANCODE_KP_6] = 0x4d, [SDL_SCANCODE_KP_PLUS] = 0x4e, [SDL_SCANCODE_KP_1] = 0x4f,
+    [SDL_SCANCODE_KP_2] = 0x50, [SDL_SCANCODE_KP_3] = 0x51, [SDL_SCANCODE_KP_0] = 0x52,
+    [SDL_SCANCODE_KP_PERIOD] = 0x53, [SDL_SCANCODE_NONUSBACKSLASH] = 0x56,
+    [SDL_SCANCODE_F11] = 0x57, [SDL_SCANCODE_F12] = 0x58,
+    [SDL_SCANCODE_KP_ENTER] = TFX_KEY_EXTENDED | 0x1c,
+    [SDL_SCANCODE_RCTRL] = TFX_KEY_EXTENDED | 0x1d,
+    [SDL_SCANCODE_KP_DIVIDE] = TFX_KEY_EXTENDED | 0x35,
+    [SDL_SCANCODE_RALT] = TFX_KEY_EXTENDED | 0x38,
+    [SDL_SCANCODE_HOME] = TFX_KEY_EXTENDED | 0x47, [SDL_SCANCODE_UP] = TFX_KEY_EXTENDED | 0x48,
+    [SDL_SCANCODE_PAGEUP] = TFX_KEY_EXTENDED | 0x49, [SDL_SCANCODE_LEFT] = TFX_KEY_EXTENDED | 0x4b,
+    [SDL_SCANCODE_RIGHT] = TFX_KEY_EXTENDED | 0x4d, [SDL_SCANCODE_END] = TFX_KEY_EXTENDED | 0x4f,
+    [SDL_SCANCODE_DOWN] = TFX_KEY_EXTENDED | 0x50, [SDL_SCANCODE_PAGEDOWN] = TFX_KEY_EXTENDED | 0x51,
+    [SDL_SCANCODE_INSERT] = TFX_KEY_EXTENDED | 0x52, [SDL_SCANCODE_DELETE] = TFX_KEY_EXTENDED | 0x53,
+    [SDL_SCANCODE_PAUSE] = TFX_KEY_PAUSE, [SDL_SCANCODE_PRINTSCREEN] = TFX_KEY_PRINT,
+};
+
+static uint64_t now_us(void *ctx) {
+    (void)ctx;
+    return SDL_GetTicksNS() / 1000;
+}
+
+static void say(void *ctx, const char *message) {
+    (void)ctx;
+    fprintf(stderr, "%s\n", message);
+}
+
+static void SDLCALL feed_audio(void *ctx, SDL_AudioStream *stream, int additional, int total) {
+    (void)total;
+    float samples[512 * 2];
+    const int frame_bytes = 2 * sizeof(float);
+    int frames = (additional + frame_bytes - 1) / frame_bytes;
+    while (frames > 0) {
+        int count = SDL_min(frames, 512);
+        tfx_mac_mixer_render(ctx, samples, (uint32_t)count, now_us(NULL));
+        if (!SDL_PutAudioStreamData(stream, samples, count * frame_bytes))
+            return;
+        frames -= count;
+    }
+}
+
+static void send_keys(tfx *core, const uint8_t *bytes, int count) {
+    for (int i = 0; i < count; ++i)
+        tfx_key(core, bytes[i]);
+}
+
+static void handle_key(tfx *core, tfx_keys_held *held, const SDL_KeyboardEvent *event) {
+    if ((unsigned)event->scancode >= SDL_arraysize(keys))
+        return;
+    int key = keys[event->scancode];
+    if (key && tfx_keys_note(held, key, !event->down)) {
+        uint8_t bytes[6];
+        int count = tfx_key_bytes(key, !event->down, bytes);
+        send_keys(core, bytes, count);
+    }
+}
+
+static void handle_mouse(tfx *core, SDL_Renderer *renderer, const SDL_Event *event, uint16_t *buttons) {
+    float x, y;
+    if (event->type == SDL_EVENT_MOUSE_MOTION) {
+        x = event->motion.x;
+        y = event->motion.y;
+        tfx_mouse_motion(core, (int)event->motion.xrel, (int)event->motion.yrel);
+    } else {
+        x = event->button.x;
+        y = event->button.y;
+        uint16_t mask = event->button.button == SDL_BUTTON_LEFT ? 1 :
+                        event->button.button == SDL_BUTTON_RIGHT ? 2 :
+                        event->button.button == SDL_BUTTON_MIDDLE ? 4 : 0;
+        if (event->button.down)
+            *buttons |= mask;
+        else
+            *buttons &= (uint16_t)~mask;
+    }
+    if (!SDL_RenderCoordinatesFromWindow(renderer, x, y, &x, &y))
+        return;
+    tfx_mouse(core, (uint16_t)SDL_clamp(x, 0, VIEW_W - 1),
+              (uint16_t)SDL_clamp(y * FRAME_H / VIEW_H, 0, FRAME_H - 1), *buttons);
+}
+
+static int play(tfx_mac_session *session, SDL_Window *window, SDL_Renderer *renderer,
+                SDL_Texture *texture) {
+    uint8_t pixels[FRAME_W * FRAME_H * 4];
+    tfx_keys_held held = {0};
+    uint16_t buttons = 0;
+    bool have_frame = false;
+    for (;;) {
+        bool redraw = false;
+        SDL_Event event;
+        while (SDL_PollEvent(&event)) {
+            switch (event.type) {
+            case SDL_EVENT_QUIT:
+            case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+                return 0;
+            case SDL_EVENT_KEY_DOWN:
+                if (event.key.scancode == SDL_SCANCODE_RETURN && (event.key.mod & SDL_KMOD_ALT)) {
+                    if (!event.key.repeat)
+                        SDL_SetWindowFullscreen(window, !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN));
+                    break;
+                }
+                /* fall through */
+            case SDL_EVENT_KEY_UP:
+                handle_key(session->core, &held, &event.key);
+                break;
+            case SDL_EVENT_WINDOW_FOCUS_LOST: {
+                uint8_t bytes[2 * 128 * 2 + 4];
+                int count = tfx_keys_release_all(&held, bytes, sizeof bytes);
+                send_keys(session->core, bytes, count);
+                buttons = 0;
+                tfx_mouse(session->core, 0, 0, 0);
+                break;
+            }
+            case SDL_EVENT_MOUSE_MOTION:
+            case SDL_EVENT_MOUSE_BUTTON_DOWN:
+            case SDL_EVENT_MOUSE_BUTTON_UP:
+                handle_mouse(session->core, renderer, &event, &buttons);
+                break;
+            case SDL_EVENT_WINDOW_EXPOSED:
+            case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+                redraw = true;
+                break;
+            }
+        }
+        int result = tfx_mac_session_pump(session, 4000);
+        if (result & TFX_MAC_SHOWN) {
+            tfx_mac_session_rgba(session, pixels);
+            if (!SDL_UpdateTexture(texture, NULL, pixels, FRAME_W * 4))
+                return 1;
+            have_frame = redraw = true;
+        }
+        if (redraw && (!SDL_RenderClear(renderer) ||
+                       (have_frame && !SDL_RenderTexture(renderer, texture, NULL, NULL)) ||
+                       !SDL_RenderPresent(renderer)))
+            return 1;
+        if (result & TFX_MAC_ENDED)
+            return 0;
+        if (!(result & TFX_MAC_SHOWN))
+            SDL_Delay(1);
+    }
+}
+
+int main(int argc, char **argv) {
+    if (argc < 2 || argc > 3 || !strcmp(argv[1], "--help")) {
+        fprintf(stderr, "Usage: tfx-sdl <game folder or ZIP> [save directory]\n");
+        return argc == 2 ? 0 : 2;
+    }
+    const char *game = argv[1];
+    const char *store = argc == 3 ? argv[2] : "";
+    size_t len = strlen(game);
+    bool zipped = len >= 4 && !strcasecmp(game + len - 4, ".zip");
+    static tfx_mac_pack pack;
+    tfx_mac_profile profile;
+    char error[256];
+    if (zipped && !tfx_mac_pack_load(&pack, game, error, sizeof error)) {
+        fprintf(stderr, "%s\n", error);
+        return 3;
+    }
+    if (!(zipped ? tfx_mac_profile_check_pack(&pack, &profile) : tfx_mac_profile_check(game, &profile))) {
+        fprintf(stderr, "%s\n", profile.message);
+        tfx_mac_pack_free(&pack);
+        return 3;
+    }
+
+    SDL_Window *window = NULL;
+    SDL_Renderer *renderer = NULL;
+    SDL_Texture *texture = NULL;
+    SDL_AudioStream *audio = NULL;
+    static tfx_mac_mixer mixer;
+    tfx_mac_session session = {.now_us = now_us, .log = say};
+    int result = 1;
+    if (!SDL_Init(SDL_INIT_VIDEO) ||
+        !SDL_CreateWindowAndRenderer("TFX Enhanced", 960, 720,
+                                     SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY, &window, &renderer) ||
+        !SDL_SetRenderLogicalPresentation(renderer, VIEW_W, VIEW_H, SDL_LOGICAL_PRESENTATION_LETTERBOX))
+        goto done;
+    texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, FRAME_W, FRAME_H);
+    if (!texture || !SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST))
+        goto done;
+
+    if (SDL_InitSubSystem(SDL_INIT_AUDIO)) {
+        const SDL_AudioSpec spec = {.format = SDL_AUDIO_F32, .channels = 2, .freq = AUDIO_RATE};
+        audio = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, feed_audio, &mixer);
+    }
+    if (audio) {
+        tfx_mac_mixer_init(&mixer, AUDIO_RATE, 20000);
+        session.mixer = &mixer;
+        if (!SDL_ResumeAudioStreamDevice(audio))
+            fprintf(stderr, "SDL audio: %s\n", SDL_GetError());
+    } else {
+        fprintf(stderr, "SDL audio: %s\n", SDL_GetError());
+    }
+
+    session.files.pack = zipped ? &pack : NULL;
+    if (!tfx_mac_session_start(&session, zipped ? "" : game, store)) {
+        fprintf(stderr, "%s\n", session.error[0] ? session.error : "Could not start the TFX core.");
+        result = 3;
+        goto done;
+    }
+    result = play(&session, window, renderer, texture);
+
+done:
+    if (result == 1)
+        fprintf(stderr, "SDL video: %s\n", SDL_GetError());
+    if (session.core)
+        tfx_mac_session_stop(&session);
+    if (audio) {
+        SDL_DestroyAudioStream(audio);
+        tfx_mac_mixer_free(&mixer);
+    }
+    if (texture)
+        SDL_DestroyTexture(texture);
+    if (renderer)
+        SDL_DestroyRenderer(renderer);
+    if (window)
+        SDL_DestroyWindow(window);
+    SDL_Quit();
+    tfx_mac_pack_free(&pack);
+    return result;
+}

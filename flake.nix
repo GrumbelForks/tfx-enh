@@ -2,59 +2,60 @@
 # SPDX-License-Identifier: MIT
 
 {
-  description = "TFX Enhanced portable host libraries and Linux headless runner";
+  description = "TFX Enhanced portable host libraries and Linux SDL3 frontend";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
 
   outputs = { nixpkgs, ... }:
     let
-      forLinux = nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" ];
-      coreLibrary = builtins.getEnv "TFX_CORE_LIBRARY";
-      coreIncludes = builtins.getEnv "TFX_CORE_INCLUDE_DIR";
-    in rec {
-      packages = forLinux (system:
+      inherit (nixpkgs) lib;
+      forLinux = lib.genAttrs [ "x86_64-linux" "aarch64-linux" ];
+      mkPackage = { system, tfxCore ? null }:
         let
           pkgs = nixpkgs.legacyPackages.${system};
-        in {
-          default = pkgs.stdenv.mkDerivation {
-            pname = "tfx-enh-host";
-            version = "0-unstable";
-            src = pkgs.lib.cleanSource ./.;
-            nativeBuildInputs = [ pkgs.cmake ];
-            doCheck = true;
-          };
-        });
+        in pkgs.stdenv.mkDerivation {
+          pname = if tfxCore == null then "tfx-enh-host" else "tfx-enh";
+          version = "0-unstable";
+          src = lib.cleanSource ./.;
+          nativeBuildInputs = [ pkgs.cmake ];
+          buildInputs = [ pkgs.sdl3 ];
+          cmakeFlags = [ "-DTFX_SDL3=ON" ] ++ lib.optionals (tfxCore != null) [
+            "-DTFX_CORE_LIBRARY=${lib.getLib tfxCore}/lib/libtfx_core.a"
+            "-DTFX_CORE_INCLUDE_DIR=${lib.getDev tfxCore}/include"
+          ];
+          doCheck = true;
+          meta = lib.optionalAttrs (tfxCore != null) { mainProgram = "tfx-sdl"; };
+        };
+    in {
+      lib.mkPackage = mkPackage;
+
+      packages = forLinux (system: {
+        default = mkPackage { inherit system; };
+      });
 
       devShells = forLinux (system:
         let
           pkgs = nixpkgs.legacyPackages.${system};
         in {
-          default = pkgs.mkShell { packages = [ pkgs.cmake ]; };
+          default = pkgs.mkShell {
+            nativeBuildInputs = [ pkgs.cmake ];
+            buildInputs = [ pkgs.sdl3 ];
+          };
         });
 
       apps = forLinux (system:
         let
           pkgs = nixpkgs.legacyPackages.${system};
-          host = packages.${system}.default;
-          headless = host.overrideAttrs {
-            pname = "tfx-enh-headless";
-            cmakeFlags = [
-              "-DTFX_CORE_LIBRARY=${builtins.path { path = coreLibrary; name = "libtfx_core.a"; }}"
-              "-DTFX_CORE_INCLUDE_DIR=${builtins.path { path = coreIncludes; name = "tfx-core-include"; }}"
-            ];
-          };
-          missingCore = pkgs.writeShellScriptBin "tfx_headless" ''
-            echo "The native TFX runner requires the private game core." >&2
-            echo "Set TFX_CORE_LIBRARY and TFX_CORE_INCLUDE_DIR to absolute paths and use nix run --impure." >&2
+          missingCore = pkgs.writeShellScriptBin "tfx-sdl" ''
+            echo "The SDL3 frontend requires a TFX game core package to run." >&2
+            echo "See the README for the lib.mkPackage Nix interface." >&2
             exit 2
           '';
         in {
           default = {
             type = "app";
-            meta.description = "Run the native Linux TFX headless runner";
-            program = if coreLibrary != "" && coreIncludes != ""
-              then "${headless}/bin/tfx_headless"
-              else "${missingCore}/bin/tfx_headless";
+            meta.description = "Show the native game core requirement";
+            program = "${missingCore}/bin/tfx-sdl";
           };
         });
     };

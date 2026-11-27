@@ -106,25 +106,33 @@ cmake --build build
 ctest --test-dir build
 ```
 
-On Linux, `nix build` builds and tests the published host libraries and
-installs their headers. `nix develop` provides a C compiler and CMake.
+On x86-64 and AArch64 Linux, `nix build` builds and tests the published
+host libraries, installs their headers and compiles the SDL3 frontend.
+`nix develop` provides a C compiler, CMake and SDL3.
 
-On x86-64 and AArch64 Linux, `nix run` builds and starts the native
-headless runner with a locally supplied Linux game core:
+The SDL3 frontend presents the original framebuffer in a resizable 4:3
+window and provides keyboard, mouse and stereo audio. Alt+Enter toggles
+fullscreen. A build that includes the game core can run it as
+`tfx-sdl /path/to/game`, with an optional second argument for the save
+directory. The game path can be an installed folder or ZIP.
 
-```sh
-TFX_CORE_LIBRARY=/absolute/path/to/libtfx_core.a \
-TFX_CORE_INCLUDE_DIR=/absolute/path/to/private/src \
-  nix run --impure . -- /path/to/game - 100
+A flake that supplies a Linux core package can expose the complete
+program as its default package:
+
+```nix
+packages.${system}.default = tfx-enh.lib.mkPackage {
+  inherit system;
+  tfxCore = corePackage;
+};
 ```
 
-Use a static library for your Linux architecture that provides the core
-API and private configuration helpers. The include directory must
-contain `config/cfg.h`, `config/joycal.h` and `core/stick.h`. Nix imports
-the library and include directory into its store. For a local CMake
-build, set the same two paths with `-D` and run
-`tfx_headless /path/to/game - 100`. Both commands run 100 frames with
-the default Linux paths. Supply the game folder or ZIP explicitly.
+With that package, use `nix run . -- /path/to/game`. The core package
+provides `lib/libtfx_core.a` in its library output and the private
+`config/` and `core/` headers in its development output. With CMake
+directly, pass `-DTFX_SDL3=ON` and point the `TFX_CORE_LIBRARY` and
+`TFX_CORE_INCLUDE_DIR` cache entries at those files. A core-enabled build
+also installs `tfx_headless`, which can run 100 frames with
+`tfx_headless /path/to/game - 100`.
 
 On Linux, the default user paths are:
 
