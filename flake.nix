@@ -24,17 +24,20 @@
         in
           if gameData == null || lib.isDerivation gameData ||
             lib.hasSuffix ".zip" (lib.toLower (toString gameData)) || hasArchive || cues == []
-          then gameData
+          then { path = gameData; cue = null; }
           else if builtins.length cues != 1 then
             throw "The tfxgame CD input must contain exactly one CUE file."
-          else pkgs.runCommand "tfx-ocean-cd-2.01" {
-            nativeBuildInputs = with pkgs; [ python3 xorriso dosbox xvfb-run xdotool ];
-          } ''
-            export HOME="$PWD/home"
-            mkdir "$HOME"
-            python3 ${./nix/tfx-data-track.py} ${lib.escapeShellArg "${gameData}/${builtins.head cues}"} tfx.iso
-            xvfb-run -a bash ${./nix/install-tfx-cd.sh}
-          '';
+          else rec {
+            cue = "${gameData}/${builtins.head cues}";
+            path = pkgs.runCommand "tfx-ocean-cd-2.01" {
+              nativeBuildInputs = with pkgs; [ python3 xorriso dosbox xvfb-run xdotool ];
+            } ''
+              export HOME="$PWD/home"
+              mkdir "$HOME"
+              python3 ${./nix/tfx-data-track.py} ${lib.escapeShellArg cue} tfx.iso
+              xvfb-run -a bash ${./nix/install-tfx-cd.sh}
+            '';
+          };
       mkPackage = { system, tfxCore ? null, gameData ? defaultGameData }:
         let
           pkgs = nixpkgs.legacyPackages.${system};
@@ -62,7 +65,8 @@
               --add-flags "$out/share/tfx-enh/launch-release.py" \
               --add-flags "${macRelease} $out/lib/libtfx-sdl-release.so ${pkgs.llvm}/bin/llvm-objdump"
           '' + lib.optionalString (gameData != null) ''
-            wrapProgram "$out/bin/tfx-sdl" --set TFX_GAME ${lib.escapeShellArg (toString preparedGame)}
+            wrapProgram "$out/bin/tfx-sdl" --set TFX_GAME ${lib.escapeShellArg (toString preparedGame.path)} \
+              ${lib.optionalString (preparedGame.cue != null) "--set-default TFX_CD ${lib.escapeShellArg preparedGame.cue}"}
           '';
           meta.mainProgram = "tfx-sdl";
         };

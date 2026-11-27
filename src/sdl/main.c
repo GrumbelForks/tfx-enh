@@ -4,9 +4,12 @@
 #include <SDL3/SDL.h>
 
 #include <stdio.h>
+#include <string.h>
+#include <strings.h>
 
 #include "host/scancode.h"
 #include "frontend.h"
+#include "present.h"
 #include "session.h"
 
 enum { FRAME_W = 320, FRAME_H = 200, VIEW_W = 640, VIEW_H = 480, AUDIO_RATE = 48000 };
@@ -118,21 +121,69 @@ static void handle_mouse(tfx *core, SDL_Renderer *renderer, const SDL_Event *eve
               (uint16_t)SDL_clamp(y * FRAME_H / VIEW_H, 0, FRAME_H - 1), *buttons);
 }
 
+typedef struct enhanced_frame {
+    SDL_Texture *texture;
+    uint8_t *pixels;
+    int width, height;
+} enhanced_frame;
+
+static SDL_Texture *render_enhanced(tfx_mac_session *session, SDL_Renderer *renderer,
+                                    enhanced_frame *frame) {
+    int w, h;
+    if (!SDL_GetRenderOutputSize(renderer, &w, &h))
+        return NULL;
+    tfx_mac_rect rect = tfx_mac_fit(w, h, TFX_MAC_FIT_ASPECT);
+    w = (int)rect.w;
+    h = (int)rect.h;
+    if (w <= 0 || h <= 0 || w > INT32_MAX / 4 || (size_t)w > SIZE_MAX / 4 / (size_t)h)
+        return NULL;
+    if (frame->width != w || frame->height != h) {
+        SDL_DestroyTexture(frame->texture);
+        SDL_free(frame->pixels);
+        *frame = (enhanced_frame){0};
+        frame->texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32,
+                                           SDL_TEXTUREACCESS_STREAMING, w, h);
+        frame->pixels = SDL_malloc((size_t)w * h * 4);
+        if (!frame->texture || !frame->pixels)
+            return NULL;
+        SDL_SetTextureScaleMode(frame->texture, SDL_SCALEMODE_NEAREST);
+        frame->width = w;
+        frame->height = h;
+    }
+    return tfx_mac_session_enhanced_rgba(session, w, h, frame->pixels) &&
+        SDL_UpdateTexture(frame->texture, NULL, frame->pixels, w * 4) ? frame->texture : NULL;
+}
+
 static int play(tfx_mac_session *session, SDL_Window *window, SDL_Renderer *renderer,
-                SDL_Texture *texture) {
+                SDL_Texture *texture, bool enhanced) {
     uint8_t pixels[FRAME_W * FRAME_H * 4];
     tfx_keys_held held = {0};
     uint16_t buttons = 0;
     bool have_frame = false;
-    for (;;) {
+    enhanced_frame highres = {0};
+    int status = 0;
+    bool quit = false;
+    while (!quit) {
         bool redraw = false;
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
             switch (event.type) {
             case SDL_EVENT_QUIT:
             case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
-                return 0;
+                quit = true;
+                break;
             case SDL_EVENT_KEY_DOWN:
+                if (event.key.scancode == SDL_SCANCODE_G &&
+                    (event.key.mod & SDL_KMOD_CTRL) && (event.key.mod & SDL_KMOD_SHIFT)) {
+                    if (!event.key.repeat) {
+                        enhanced = !enhanced;
+                        if (!enhanced)
+                            tfx_enhanced(session->core, 0, 0);
+                        redraw = true;
+                        SDL_SetWindowTitle(window, enhanced ? "TFX Enhanced · Enhanced 3D" : "TFX Enhanced");
+                    }
+                    break;
+                }
                 if (event.key.scancode == SDL_SCANCODE_RETURN && (event.key.mod & SDL_KMOD_ALT)) {
                     if (!event.key.repeat)
                         SDL_SetWindowFullscreen(window, !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN));
@@ -161,38 +212,50 @@ static int play(tfx_mac_session *session, SDL_Window *window, SDL_Renderer *rend
                 break;
             }
         }
-        int result = tfx_mac_session_pump(session, 4000);
+        if (quit)
+            break;
+        int result = tfx_mac_session_pump(session, 8000);
         if (result & TFX_MAC_SHOWN) {
             tfx_mac_session_rgba(session, pixels);
-            if (!SDL_UpdateTexture(texture, NULL, pixels, FRAME_W * 4))
-                return 1;
+            if (!SDL_UpdateTexture(texture, NULL, pixels, FRAME_W * 4)) {
+                status = 1;
+                break;
+            }
             have_frame = redraw = true;
         }
-        if (redraw && (!SDL_RenderClear(renderer) ||
-                       (have_frame && !SDL_RenderTexture(renderer, texture, NULL, NULL)) ||
-                       !SDL_RenderPresent(renderer)))
-            return 1;
+        if (redraw) {
+            SDL_Texture *frame = enhanced && have_frame ? render_enhanced(session, renderer, &highres) : NULL;
+            if (!SDL_RenderClear(renderer) ||
+                (have_frame && !SDL_RenderTexture(renderer, frame ? frame : texture, NULL, NULL)) ||
+                !SDL_RenderPresent(renderer)) {
+                status = 1;
+                break;
+            }
+        }
         if (result & TFX_MAC_ENDED)
-            return 0;
-        if (!(result & TFX_MAC_SHOWN))
-            SDL_Delay(1);
+            break;
+        SDL_Delay(1);
     }
+    SDL_DestroyTexture(highres.texture);
+    SDL_free(highres.pixels);
+    return status;
 }
 
 int tfx_sdl_run(const char *game, const char *store, tfx_mac_pack *pack, const char *flow_script,
-                bool fullscreen, bool no_audio) {
+                const tfx_sdl_options *options) {
     SDL_Window *window = NULL;
     SDL_Renderer *renderer = NULL;
     SDL_Texture *texture = NULL;
     SDL_AudioStream *audio = NULL;
     static tfx_mac_mixer mixer;
+    static tfx_mac_cd cd;
     tfx_mac_session session = {.now_us = now_us, .log = say, .flow_script = flow_script};
     int result = 1;
     SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
-    if (fullscreen)
+    if (options->fullscreen)
         flags |= SDL_WINDOW_FULLSCREEN;
     if (!SDL_Init(SDL_INIT_VIDEO) ||
-        !SDL_CreateWindowAndRenderer("TFX Enhanced", 960, 720,
+        !SDL_CreateWindowAndRenderer(options->enhanced ? "TFX Enhanced · Enhanced 3D" : "TFX Enhanced", 960, 720,
                                      flags, &window, &renderer) ||
         !SDL_SetRenderLogicalPresentation(renderer, VIEW_W, VIEW_H, SDL_LOGICAL_PRESENTATION_LETTERBOX))
         goto done;
@@ -200,16 +263,25 @@ int tfx_sdl_run(const char *game, const char *store, tfx_mac_pack *pack, const c
     if (!texture || !SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST))
         goto done;
 
-    if (!no_audio && SDL_InitSubSystem(SDL_INIT_AUDIO)) {
+    if (!options->no_audio && SDL_InitSubSystem(SDL_INIT_AUDIO)) {
         const SDL_AudioSpec spec = {.format = SDL_AUDIO_F32, .channels = 2, .freq = AUDIO_RATE};
         audio = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, feed_audio, &mixer);
     }
     if (audio) {
         tfx_mac_mixer_init(&mixer, AUDIO_RATE, 20000);
         session.mixer = &mixer;
+        session.default_cfg = "SOUNDFX=1\r\nMUSIC=1\r\nBLASTER=A220 I7 D1\r\n";
+        if (options->cd && *options->cd) {
+            size_t len = strlen(options->cd);
+            bool chd = len > 4 && !strcasecmp(options->cd + len - 4, ".chd");
+            if (chd ? tfx_mac_cd_open_chd(&cd, options->cd) : tfx_mac_cd_open(&cd, options->cd))
+                session.cd = mixer.cd = &cd;
+            else
+                fprintf(stderr, "TFX CD audio: %s\n", cd.error);
+        }
         if (!SDL_ResumeAudioStreamDevice(audio))
             fprintf(stderr, "SDL audio: %s\n", SDL_GetError());
-    } else if (!no_audio) {
+    } else if (!options->no_audio) {
         fprintf(stderr, "SDL audio: %s\n", SDL_GetError());
     }
 
@@ -219,7 +291,7 @@ int tfx_sdl_run(const char *game, const char *store, tfx_mac_pack *pack, const c
         result = 3;
         goto done;
     }
-    result = play(&session, window, renderer, texture);
+    result = play(&session, window, renderer, texture, options->enhanced);
 
 done:
     if (result == 1)
@@ -229,6 +301,7 @@ done:
     if (audio) {
         SDL_DestroyAudioStream(audio);
         tfx_mac_mixer_free(&mixer);
+        tfx_mac_cd_close(&cd);
     }
     if (texture)
         SDL_DestroyTexture(texture);

@@ -8,7 +8,12 @@
 
 #include "pack.h"
 
+typedef struct tfx_sdl_options {
+    const char *cd;
+    bool fullscreen, no_audio, enhanced;
+} tfx_sdl_options;
+
 int tfx_sdl_run(const char *game, const char *store, tfx_mac_pack *pack, const char *flow_script,
-                bool fullscreen, bool no_audio);
+                const tfx_sdl_options *options);
 
 #endif

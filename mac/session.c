@@ -1,5 +1,6 @@
 #include "session.h"
 
+#include "host/dospath.h"
 #include "present.h"
 #ifndef TFX_RELEASE_CORE
 #include "config/cfg.h"
@@ -13,9 +14,26 @@ static uint64_t h_now(void *ctx) {
     tfx_mac_session *s = ctx;
     return s->now_us(s->clock_ctx);
 }
-static uint32_t h_size(void *ctx, const char *path) { return tfx_mac_size(&((tfx_mac_session *)ctx)->files, path); }
+static const char *default_cfg(tfx_mac_session *s, const char *path) {
+    char relative[sizeof "TFX.CFG"];
+    return s->default_cfg && tfx_dos_relative(path, relative, sizeof relative) &&
+        !strcmp(relative, "TFX.CFG") ? s->default_cfg : NULL;
+}
+static uint32_t h_size(void *ctx, const char *path) {
+    tfx_mac_session *s = ctx;
+    uint32_t size = tfx_mac_size(&s->files, path);
+    const char *fallback = size ? NULL : default_cfg(s, path);
+    return fallback ? (uint32_t)strlen(fallback) : size;
+}
 static int h_read(void *ctx, const char *path, uint8_t *buf, uint32_t cap) {
-    return tfx_mac_read(&((tfx_mac_session *)ctx)->files, path, buf, cap);
+    tfx_mac_session *s = ctx;
+    const char *fallback = default_cfg(s, path);
+    if (fallback && !tfx_mac_size(&s->files, path)) {
+        size_t size = strlen(fallback);
+        memcpy(buf, fallback, size < cap ? size : cap);
+        return 1;
+    }
+    return tfx_mac_read(&s->files, path, buf, cap);
 }
 static int h_write(void *ctx, const char *path, const uint8_t *buf, uint32_t n) {
     return tfx_mac_write_kept(&((tfx_mac_session *)ctx)->files, path, buf, n);
@@ -77,8 +95,8 @@ static void h_diag(void *ctx, const char *message) { say(ctx, "diag", message); 
 static void describe(tfx_mac_session *s) {
     static tfx_game_cfg g;
     char text[4096];
-    uint32_t n = tfx_mac_size(&s->files, "TFX.CFG");
-    int ok = n && n < sizeof text && tfx_mac_read(&s->files, "TFX.CFG", (uint8_t *)text, n);
+    uint32_t n = h_size(s, "TFX.CFG");
+    int ok = n && n < sizeof text && h_read(s, "TFX.CFG", (uint8_t *)text, n);
     memset(&g, 0, sizeof g);
     tfx_game_cfg_parse(&g, ok ? text : NULL, ok ? n : 0);
     char d[400];

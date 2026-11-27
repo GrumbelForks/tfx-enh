@@ -30,6 +30,7 @@ typedef struct tfx_mac_session {
     void *log_ctx;
     tfx_mac_cd *cd;                  /* the CD image (NULL: no drive); used with a mixer */
     const char *flow_script;        /* NULL: cd_demo */
+    const char *default_cfg;        /* optional TFX.CFG when neither store nor game has one */
     const char *core_argv[2];
     tfx *core;
     char audio[512];                 /* the devices TFX.CFG selects, described at the start */

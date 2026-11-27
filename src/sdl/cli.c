@@ -18,6 +18,8 @@ static void usage(FILE *out) {
           "  --game PATH      Installed TFX 2.0 CD folder or game ZIP (default: TFX_GAME)\n"
           "  --store DIR      Save and configuration directory (default: XDG paths)\n"
           "  --fullscreen     Start in fullscreen mode (Alt+Enter toggles it)\n"
+          "  --enhanced       Start in Enhanced 3D (Ctrl+Shift+G toggles it)\n"
+          "  --cd PATH        CUE sheet or CHD for CD audio (default: TFX_CD)\n"
           "  --no-audio       Start without audio output\n"
           "  --check          Validate the game files and exit\n"
           "  -h, --help       Show this help and exit\n",
@@ -29,6 +31,8 @@ int main(int argc, char **argv) {
         {"game", required_argument, NULL, 'g'},
         {"store", required_argument, NULL, 's'},
         {"fullscreen", no_argument, NULL, 'f'},
+        {"enhanced", no_argument, NULL, 'e'},
+        {"cd", required_argument, NULL, 'd'},
         {"no-audio", no_argument, NULL, 'a'},
         {"check", no_argument, NULL, 'c'},
         {"help", no_argument, NULL, 'h'},
@@ -36,15 +40,18 @@ int main(int argc, char **argv) {
     };
     const char *game = NULL;
     const char *store = NULL;
-    bool fullscreen = false, no_audio = false, check = false;
+    tfx_sdl_options settings = {0};
+    bool check = false;
 
     int option;
     while ((option = getopt_long(argc, argv, "h", options, NULL)) != -1) {
         switch (option) {
         case 'g': game = optarg; break;
         case 's': store = optarg; break;
-        case 'f': fullscreen = true; break;
-        case 'a': no_audio = true; break;
+        case 'f': settings.fullscreen = true; break;
+        case 'e': settings.enhanced = true; break;
+        case 'd': settings.cd = optarg; break;
+        case 'a': settings.no_audio = true; break;
         case 'c': check = true; break;
         case 'h': usage(stdout); return 0;
         default: usage(stderr); return 2;
@@ -71,8 +78,6 @@ int main(int argc, char **argv) {
               "See the SDL3 setup in README.md for the Nix package example.\n", stderr);
         return 2;
     }
-    (void)fullscreen;
-    (void)no_audio;
 #endif
 
     size_t len = strlen(game);
@@ -94,8 +99,10 @@ int main(int argc, char **argv) {
     }
 #ifdef TFX_HAVE_CORE
     else {
+        if (!settings.cd)
+            settings.cd = getenv("TFX_CD");
         result = tfx_sdl_run(game, store ? store : "", zipped ? &pack : NULL, profile.flow_script,
-                             fullscreen, no_audio);
+                             &settings);
     }
 #endif
     tfx_mac_pack_free(&pack);

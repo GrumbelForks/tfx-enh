@@ -119,7 +119,12 @@ fullscreen. On x86-64 Linux, run `nix run . -- --game /path/to/game`.
 The game path can be an installed folder
 or ZIP. Use `--store DIR` for an explicit save and configuration
 directory, `--fullscreen` to start fullscreen, or `--no-audio` to mute
-playback. The positional form `tfx-sdl PATH [SAVE_DIR]` also works.
+playback. Start Enhanced 3D with `--enhanced` or toggle it in game with
+Ctrl+Shift+G. The positional form `tfx-sdl PATH [SAVE_DIR]` also works.
+
+The Linux host defaults to Sound Blaster effects and SB/CD music when
+there is no `TFX.CFG`. It uses the CUE from a BIN/CUE flake input for CD
+music. To supply audio separately, pass `--cd /path/to/TFX.cue` or a CHD.
 
 Use `nix run . -- --help` to list options and
 `nix run . -- --check --game /path/to/game` to validate game files.
