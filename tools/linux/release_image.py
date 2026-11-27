@@ -62,10 +62,13 @@ def fixups(objdump, binary, table):
 
 
 class ReleaseImage:
+    def map_image(self, size):
+        return mmap.mmap(-1, size, prot=mmap.PROT_READ | mmap.PROT_WRITE)
+
     def __init__(self, data, binary, objdump, helpers):
         segments, self.symbols = image_metadata(data)
         span = max(offset + size for offset, size, *_ in segments)
-        self.memory = mmap.mmap(-1, span, prot=mmap.PROT_READ | mmap.PROT_WRITE)
+        self.memory = self.map_image(span)
         self.base = ctypes.addressof(ctypes.c_char.from_buffer(self.memory))
         self.guard = ctypes.c_uint64(int.from_bytes(os.urandom(8), "little"))
         self.traps = []
@@ -81,10 +84,12 @@ class ReleaseImage:
             pointer, = UNPACK("<Q", self.memory, offset)
             struct.pack_into("<Q", self.memory, offset, pointer + self.base - BASE)
 
+        self.imports = {}
         for table in ("--bind", "--lazy-bind"):
             for offset, fields in fixups(objdump, binary, table):
                 library, name = fields[-2:]
                 address = self.resolve(library, name)
+                self.imports[offset] = address
                 struct.pack_into("<Q", self.memory, offset, address)
 
         self.protect = self.libraries[0].mprotect

@@ -124,12 +124,17 @@ static int test_rewind(probe_host *host, tfx *core, step_fn step, frame_fn frame
 }
 
 static int test_restart(probe_host *host, tfx *core, step_fn step, frame_fn frame, key_fn key,
-                        checkpoint_fn checkpoint, enum probe_mode mode) {
+                        checkpoint_fn checkpoint, enum probe_mode mode, const tfx_host *callbacks) {
     int saving = mode == WRITE_CHECKPOINT;
     if (saving && !advance_to_checkpoint(host, core, step))
         return 0;
     if (!checkpoint(saving ? SAVE : RESTORE, core, 0))
         return 0;
+
+    /* The pinned tfx_create copies its host table to the start of tfx.
+     * Restore the fresh process's callbacks and context after loading. */
+    if (!saving)
+        memcpy(core, callbacks, sizeof *callbacks);
 
     uint64_t trace[REPLAY_MS];
     int frames = replay(host, core, step, frame, key, trace, 1);
@@ -171,7 +176,7 @@ int tfx_probe_run(const char *game, const char *output, checkpoint_fn checkpoint
     if (checkpoint) {
         int ok = mode == LIVE
             ? test_rewind(&host, core, step, frame, key, checkpoint)
-            : test_restart(&host, core, step, frame, key, checkpoint, mode);
+            : test_restart(&host, core, step, frame, key, checkpoint, mode, &callbacks);
         const uint8_t *palette = NULL;
         const uint8_t *pixels = frame(core, &palette);
         if (ok && output)

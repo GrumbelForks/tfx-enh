@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <ucontext.h>
+#include <sys/mman.h>
 
 /* The headless probe owns this arena for one run. Keeping freed blocks
  * lets a checkpoint resurrect them at the same addresses. */
@@ -21,6 +22,18 @@ void tfx_probe_arena_init(void *memory, size_t size) {
     arena = memory;
     capacity = size;
     arena->size = sizeof *arena;
+}
+
+void *tfx_probe_map(void *address, size_t length) {
+    void *memory = mmap(address, length, PROT_READ | PROT_WRITE,
+                        MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+    if (memory == MAP_FAILED)
+        return NULL;
+    if (memory != address) {
+        munmap(memory, length);
+        return NULL;
+    }
+    return memory;
 }
 
 size_t tfx_probe_arena_size(void) {
@@ -72,6 +85,19 @@ typedef struct {
 } probe_fiber;
 
 static probe_fiber *running;
+static probe_fiber *game_fiber;
+
+/* The restart probe owns one fiber. Describe the regions that contain
+ * suspended native frames and registers, relative to the fixed arena. */
+int tfx_probe_fiber_regions(size_t regions[4]) {
+    if (!game_fiber)
+        return 0;
+    regions[0] = (char *)game_fiber - (char *)arena;
+    regions[1] = sizeof *game_fiber;
+    regions[2] = (char *)game_fiber->game.uc_stack.ss_sp - (char *)arena;
+    regions[3] = game_fiber->game.uc_stack.ss_size;
+    return 1;
+}
 
 static void enter_game(void) {
     probe_fiber *fiber = running;
@@ -92,6 +118,7 @@ probe_fiber *tfx_probe_fiber_new(void (*entry)(void *), void *arg, size_t stack_
     fiber->game.uc_stack.ss_size = stack_size;
     fiber->game.uc_link = &fiber->caller;
     makecontext(&fiber->game, enter_game, 0);
+    game_fiber = fiber;
     return fiber;
 }
 

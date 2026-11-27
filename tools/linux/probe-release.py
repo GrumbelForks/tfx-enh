@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import platform
 import subprocess
+import struct
 import sys
 import tempfile
 
@@ -30,9 +31,12 @@ class SnapshotImage(ReleaseImage):
             return ctypes.cast(getattr(self.helpers, "tfx_probe" + name), ctypes.c_void_p).value
         return super().resolve(library, name)
 
+    def map_arena(self, size):
+        return mmap.mmap(-1, size)
+
     def __init__(self, data, binary, objdump, helpers):
         super().__init__(data, binary, objdump, helpers)
-        self.arena = mmap.mmap(-1, 128 * 1024 * 1024)
+        self.arena = self.map_arena(128 * 1024 * 1024)
         self.arena_address = ctypes.addressof(ctypes.c_char.from_buffer(self.arena))
         helpers.tfx_probe_arena_init.argtypes = (ctypes.c_void_p, ctypes.c_size_t)
         helpers.tfx_probe_arena_size.argtypes = ()
@@ -61,7 +65,7 @@ class SnapshotImage(ReleaseImage):
     def update_checkpoint(self, action, pointer, length):
         if action == SAVE:
             size = self.helpers.tfx_probe_arena_size()
-            self.snapshot = self.arena[:size], [self.memory[region] for region in self.writable]
+            self.snapshot = bytes(self.arena[:size]), [bytes(self.memory[region]) for region in self.writable]
             total = size + sum(len(region) for region in self.snapshot[1])
             print(f"Saved {total / (1024 * 1024):.1f} MiB of heap, stack and writable image data",
                   flush=True)
@@ -74,31 +78,84 @@ class SnapshotImage(ReleaseImage):
 
 
 class RestartImage(SnapshotImage):
-    """Exchange a trusted checkpoint between two identically mapped workers."""
+    """Exchange a trusted checkpoint while leaving host ASLR enabled."""
 
     def __init__(self, data, binary, objdump, helpers, directory, mode):
+        self.map_at = helpers.tfx_probe_map
+        self.map_at.argtypes = (ctypes.c_void_p, ctypes.c_size_t)
+        self.map_at.restype = ctypes.c_void_p
         super().__init__(data, binary, objdump, helpers)
         self.directory = directory
         self.mode = mode
 
-    def layout(self, core):
-        # A native stack contains pointers into the core, helpers and libc.
-        # Check mappings before letting the saved continuation execute.
+    def fixed_memory(self, address, size):
+        if self.map_at(address, size) != address:
+            raise OSError(f"Could not reserve the probe's address range at {address:#x}.")
+        # The worker keeps these mappings until it exits.
+        return memoryview((ctypes.c_ubyte * size).from_address(address)).cast("B")
+
+    def map_image(self, size):
+        return self.fixed_memory(0x400000000000, size)
+
+    def map_arena(self, size):
+        return self.fixed_memory(0x400010000000, size)
+
+    @staticmethod
+    def host_code():
+        # Identify file-backed executable mappings by file identity and offset.
         with open("/proc/self/maps") as maps:
-            executable = []
+            code = {}
             for line in maps:
                 fields = line.split(maxsplit=5)
-                path = fields[5].strip() if len(fields) == 6 else ""
-                if "x" in fields[1]:
-                    identity = fields[3:5] if path.startswith("/") and path != "/dev/zero (deleted)" else []
-                    executable.append([*fields[:3], *identity, path])
-        return {
-            "core": core,
-            "image": self.base,
-            "arena": self.arena_address,
-            "guard": ctypes.addressof(self.guard),
-            "executable": executable,
-        }
+                if len(fields) == 6 and "x" in fields[1] and fields[5].startswith("/"):
+                    path = fields[5].strip()
+                    if path.endswith(" (deleted)"):
+                        continue
+                    start, end = (int(address, 16) for address in fields[0].split("-"))
+                    code[" ".join(fields[2:5]) + " " + path] = [start, end]
+        return code
+
+    def fiber_regions(self):
+        regions = (ctypes.c_size_t * 4)()
+        get_regions = self.helpers.tfx_probe_fiber_regions
+        get_regions.argtypes = (ctypes.POINTER(ctypes.c_size_t),)
+        get_regions.restype = ctypes.c_int
+        if not get_regions(regions):
+            raise ValueError("Could not locate the game fiber.")
+        return list(regions)
+
+    def relocate_fiber(self, heap, old_code, regions):
+        new_code = self.host_code()
+        translations = []
+        for identity, (start, end) in old_code.items():
+            if identity not in new_code:
+                raise ValueError("A saved host executable mapping is missing.")
+            new_start, new_end = new_code[identity]
+            if end - start != new_end - new_start:
+                raise ValueError("Host executable mapping changed size.")
+            if new_start != start:
+                translations.append((start, end, new_start - start))
+        if not translations:
+            raise ValueError("The probe did not observe relocated host code.")
+        if regions != self.fiber_regions():
+            raise ValueError("Game fiber layout changed.")
+
+        # Only the native fiber may hold host return addresses. Treat aligned
+        # words in these two regions as candidates for this pinned-build probe.
+        relocated = 0
+        for start, length in zip(regions[::2], regions[1::2]):
+            if start + length > len(heap):
+                raise ValueError("Invalid fiber region.")
+            for offset in range(start, start + length - 7, 8):
+                word, = struct.unpack_from("<Q", heap, offset)
+                for low, high, delta in translations:
+                    if low <= word < high:
+                        struct.pack_into("<Q", heap, offset, word + delta)
+                        relocated += 1
+                        break
+        if not relocated:
+            raise ValueError("No host addresses were relocated in the saved fiber.")
+        print(f"Relocated {relocated} candidate host addresses in the saved fiber.", flush=True)
 
     def update_checkpoint(self, action, pointer, length):
         capsule = self.directory / "checkpoint"
@@ -106,7 +163,8 @@ class RestartImage(SnapshotImage):
         if action == SAVE:
             super().update_checkpoint(action, pointer, length)
             heap, image = self.snapshot
-            header = {"layout": self.layout(pointer), "guard": self.guard.value, "heap": len(heap)}
+            header = {"core": pointer, "guard": self.guard.value, "heap": len(heap),
+                      "fiber": self.fiber_regions(), "code": self.host_code()}
             with capsule.open("xb") as stream:
                 stream.write(json.dumps(header).encode() + b"\n")
                 stream.write(heap)
@@ -115,22 +173,23 @@ class RestartImage(SnapshotImage):
         elif action == RESTORE:
             with capsule.open("rb") as stream:
                 header = json.loads(stream.readline())
-                layout = self.layout(pointer)
-                changed = [name for name, value in layout.items() if header["layout"][name] != value]
-                if changed:
-                    raise ValueError(f"Worker address layout changed ({', '.join(changed)}).")
+                if header["core"] != pointer:
+                    raise ValueError("Game core address changed.")
                 heap_size = header["heap"]
                 if not self.helpers.tfx_probe_arena_size() <= heap_size <= len(self.arena):
                     raise ValueError("Invalid checkpoint heap size.")
-                heap = stream.read(heap_size)
+                heap = bytearray(stream.read(heap_size))
                 image = [stream.read(region.stop - region.start) for region in self.writable]
                 if (len(heap) != heap_size or
                     any(len(saved) != region.stop - region.start
                         for saved, region in zip(image, self.writable)) or stream.read(1)):
                     raise ValueError("Invalid checkpoint length.")
+            self.relocate_fiber(heap, header["code"], header["fiber"])
             self.guard.value = header["guard"]
             self.snapshot = heap, image
             super().update_checkpoint(action, pointer, length)
+            for offset, target in self.imports.items():
+                struct.pack_into("<Q", self.memory, offset, target)
         elif action == TRACE:
             trace = ctypes.string_at(pointer, length)
             if self.mode == WRITE_CHECKPOINT:
@@ -199,7 +258,6 @@ def main():
     if platform.system() != "Linux" or platform.machine() != "x86_64":
         parser.error("This probe requires x86-64 Linux.")
     if args.restart_worker:
-        # Keep argv and the environment identical across the two execs.
         mode = WRITE_CHECKPOINT if sys.stdin.read() == "save" else READ_CHECKPOINT
         return run_worker(args, args.restart_worker, mode)
     with tempfile.TemporaryDirectory(prefix="tfx-release-probe-") as directory:
@@ -209,7 +267,7 @@ def main():
         if not args.restart:
             return run_worker(args, temp, LIVE)
         command = [
-            "setarch", "x86_64", "-R", sys.executable, "-X", "faulthandler", __file__,
+            sys.executable, "-X", "faulthandler", __file__,
             str(args.release), str(args.game), "--objdump", args.objdump,
             "--restart-worker", directory,
         ]
