@@ -64,7 +64,11 @@ int main(int argc, char **argv) {
 
 #ifndef TFX_HAVE_CORE
     if (!check) {
-        fputs("Playing TFX requires the game core package. See the README for Nix setup.\n", stderr);
+        fputs("This build of tfx-sdl has no native game core linked in.\n"
+              "To validate your game files, rerun the same command with --check after the Nix --.\n"
+              "To play, run from a flake that builds tfx-enh.lib.mkPackage with tfxCore set\n"
+              "to a package providing lib/libtfx_core.a and the private core headers.\n"
+              "See the SDL3 setup in README.md for the Nix package example.\n", stderr);
         return 2;
     }
     (void)fullscreen;
