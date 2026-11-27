@@ -111,7 +111,6 @@ SDL3 frontend. On x86-64 the Nix launcher loads the translated x86-64 game
 code from the pinned TFX Enhanced v0.1 macOS release into a Linux process.
 The SDL3 host supplies the window, input, audio and file access. DOSBox is
 used only to extract the original game files from a CD input.
-`nix develop` provides a C compiler, CMake and SDL3.
 
 The SDL3 frontend presents the original framebuffer in a resizable 4:3
 window and provides keyboard, mouse and stereo audio. Alt+Enter toggles
@@ -234,6 +233,32 @@ On Linux, the default user paths are:
 Replace `-` with a directory to use an explicit store for all writable
 game files, for example when running a test with scratch saves.
 
+
+### Linux development with Nix
+
+From the checkout, build and launch against your installed game files:
+
+```sh
+nix develop -c tfx-run --game /path/to/game
+nix develop -c tfx-run-gdb --game /path/to/game
+```
+
+Both commands rebuild from the live checkout before launching and pass
+arguments through to the game. The development shell also provides
+`tfx-configure` to configure from scratch and `tfx-build` to build
+incrementally. The default is a Debug build in `build/nix` with Ninja.
+Set `TFX_BUILD_DIR` or `CMAKE_BUILD_TYPE` to override those defaults.
+Set `TFX_SOURCE` to point at the live checkout when entering the shell
+from elsewhere. You can supply game data with `TFX_GAME` or the
+`tfxgame` flake input as with the packaged launcher.
+
+On x86-64 Linux, GDB runs the Python loader that loads the locally built
+SDL3 bridge and pinned game core. It starts the program automatically and
+returns to the debugger on a signal or nonzero exit. It quits on exit
+status zero. For a breakpoint in the bridge at the GDB prompt, use
+`set breakpoint pending on`, then `break tfx_linux_main` and `run`.
+On AArch64 the shell builds the host-only frontend, which supports help
+and game data validation.
 
 ## Licence
 
