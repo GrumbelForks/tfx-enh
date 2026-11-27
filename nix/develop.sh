@@ -55,8 +55,9 @@ else
 fi
 
 if [[ $command_name == tfx-run-gdb ]]; then
-    exec gdb -q \
+    exec gdb -q -nh \
         -ex 'set pagination off' \
+        -ex 'set print thread-events off' \
         -ex 'set debuginfod enabled off' \
         -ex 'set disable-randomization off' \
         -ex run \

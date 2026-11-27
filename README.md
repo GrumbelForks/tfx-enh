@@ -255,7 +255,9 @@ from elsewhere. You can supply game data with `TFX_GAME` or the
 On x86-64 Linux, GDB runs the Python loader that loads the locally built
 SDL3 bridge and pinned game core. It starts the program automatically and
 returns to the debugger on a signal or nonzero exit. It quits on exit
-status zero. For a breakpoint in the bridge at the GDB prompt, use
+status zero. The helper skips your home GDB init files so the Nix session
+can start independently of local debugger plugins. For a breakpoint in
+the bridge at the GDB prompt, use
 `set breakpoint pending on`, then `break tfx_linux_main` and `run`.
 On AArch64 the shell builds the host-only frontend, which supports help
 and game data validation.
