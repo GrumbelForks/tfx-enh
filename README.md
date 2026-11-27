@@ -106,6 +106,17 @@ cmake --build build
 ctest --test-dir build
 ```
 
+On x86-64 Linux, run the Windows release through Wine with:
+
+```sh
+nix run . -- --game "/path/to/installed/TFX"
+```
+
+Use your patched TFX 2.0 CD installation, the folder containing
+`DID.DAT`, `TFX.DAT` and `START.EXE`. You can also pass `--check` to
+validate the files or `--cd /path/to/TFX.cue` for CD music. The Windows
+release uses Wine's Local AppData folder for its writable files by default.
+
 On Linux, `nix build` builds and tests the published host libraries and
 installs their headers. `nix develop` provides a C compiler and CMake.
 
@@ -116,7 +127,7 @@ provide the core API and the private configuration helpers. Run it as
 `tfx_headless /path/to/game - 100` to run 100 frames with the default
 Linux paths. The game folder or ZIP is supplied explicitly.
 
-On Linux, the default user paths are:
+For the Linux headless runner, the default user paths are:
 
 - Savegames, pilot logs, scores, recordings, and their history go in
   `$XDG_STATE_HOME/tfx-enh` (default `$HOME/.local/state/tfx-enh`).
