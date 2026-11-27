@@ -129,17 +129,20 @@ The Linux host selects the `tfx` startup script for this edition. Its
 default state and configuration live in a `cd-2.01` subdirectory of the
 usual XDG paths.
 
-You can also use your installed TFX folder as the default game path through
-the optional `tfxgame` flake input:
+The optional `tfxgame` flake input accepts an installed folder or a folder
+containing one Ocean 2.01 CUE sheet and its BIN:
 
 ```sh
-nix run --override-input tfxgame "path:/absolute/path/to/TFX" . -- --check
+nix run --override-input tfxgame "path:/absolute/path/to/TFX_CD" . -- --check
 ```
 
-Point the input at the folder containing `DID.DAT`, `TFX.DAT` and
-`START.EXE`. Nix copies that folder into its store. Saves and configuration
-use the usual writable paths. In a core-enabled build, omit `--check` to
-play. Pass `--game PATH` to select a different copy for one run.
+For a disc image, Nix extracts the data track, runs the original installer
+unattended in DOSBox during the build, and adds `DID.DAT` from the disc.
+For an installed copy, point the input at the folder containing
+`DID.DAT`, `TFX.DAT` and `START.EXE`. Nix copies the input into its store.
+Saves and configuration use the usual writable paths. In a core-enabled
+build, omit `--check` to play natively. Pass `--game PATH` to select a
+different installed copy for one run.
 
 A flake that supplies a Linux core package can expose the complete
 program as its default package:

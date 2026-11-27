@@ -16,9 +16,29 @@
       forLinux = lib.genAttrs [ "x86_64-linux" "aarch64-linux" ];
       defaultGameData =
         if builtins.pathExists "${tfxgame}/.tfx-no-game" then null else tfxgame;
+      prepareGameData = pkgs: gameData:
+        let
+          files = builtins.attrNames (builtins.readDir gameData);
+          hasArchive = builtins.any (name: lib.toLower name == "did.dat") files;
+          cues = builtins.filter (name: lib.hasSuffix ".cue" (lib.toLower name)) files;
+        in
+          if gameData == null || lib.isDerivation gameData ||
+            lib.hasSuffix ".zip" (lib.toLower (toString gameData)) || hasArchive || cues == []
+          then gameData
+          else if builtins.length cues != 1 then
+            throw "The tfxgame CD input must contain exactly one CUE file."
+          else pkgs.runCommand "tfx-ocean-cd-2.01" {
+            nativeBuildInputs = with pkgs; [ python3 xorriso dosbox xvfb-run xdotool ];
+          } ''
+            export HOME="$PWD/home"
+            mkdir "$HOME"
+            python3 ${./nix/tfx-data-track.py} ${lib.escapeShellArg "${gameData}/${builtins.head cues}"} tfx.iso
+            xvfb-run -a bash ${./nix/install-tfx-cd.sh}
+          '';
       mkPackage = { system, tfxCore ? null, gameData ? defaultGameData }:
         let
           pkgs = nixpkgs.legacyPackages.${system};
+          preparedGame = prepareGameData pkgs gameData;
         in pkgs.stdenv.mkDerivation {
           pname = if tfxCore == null then "tfx-enh-host" else "tfx-enh";
           version = "0-unstable";
@@ -31,7 +51,7 @@
           ];
           doCheck = true;
           postFixup = lib.optionalString (gameData != null) ''
-            wrapProgram "$out/bin/tfx-sdl" --set TFX_GAME ${lib.escapeShellArg (toString gameData)}
+            wrapProgram "$out/bin/tfx-sdl" --set TFX_GAME ${lib.escapeShellArg (toString preparedGame)}
           '';
           meta.mainProgram = "tfx-sdl";
         };
