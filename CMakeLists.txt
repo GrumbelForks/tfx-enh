@@ -4,6 +4,11 @@ project(tfx_enh C)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 
+option(TFX_RELEASE_CORE "Build the Linux SDL3 bridge for the released game code" OFF)
+if(TFX_RELEASE_CORE)
+  set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+endif()
+
 add_library(tfx_portable STATIC
   src/host/deflate.c
   src/host/flac.c
@@ -56,9 +61,16 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     find_package(SDL3 3.2 CONFIG REQUIRED)
     add_library(tfx_sdl_frontend OBJECT src/sdl/main.c)
     target_link_libraries(tfx_sdl_frontend PRIVATE tfx_posix SDL3::SDL3)
-    add_executable(tfx-sdl src/sdl/cli.c)
-    target_link_libraries(tfx-sdl PRIVATE tfx_posix)
-    install(TARGETS tfx-sdl RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    if(TFX_RELEASE_CORE)
+      add_library(tfx-sdl-release SHARED src/sdl/cli.c src/sdl/release-core.c mac/session.c)
+      target_compile_definitions(tfx-sdl-release PRIVATE TFX_HAVE_CORE TFX_RELEASE_CORE main=tfx_linux_main)
+      target_link_libraries(tfx-sdl-release PRIVATE tfx_sdl_frontend tfx_posix SDL3::SDL3)
+      install(TARGETS tfx-sdl-release LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
+    else()
+      add_executable(tfx-sdl src/sdl/cli.c)
+      target_link_libraries(tfx-sdl PRIVATE tfx_posix)
+      install(TARGETS tfx-sdl RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    endif()
   endif()
 
   set(TFX_CORE_LIBRARY "" CACHE FILEPATH "Library providing the TFX core and game configuration parser")

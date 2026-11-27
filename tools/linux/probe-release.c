@@ -1,0 +1,105 @@
+// SPDX-FileCopyrightText: Ingo Ruhnke <grumbel@gmail.com>
+// SPDX-License-Identifier: MIT
+
+#include "files.h"
+#include "profile.h"
+#include "tfx/core.h"
+
+#include <stdio.h>
+#include <string.h>
+
+typedef struct {
+    tfx_mac_files files;
+    uint64_t clock_us;
+} probe_host;
+
+static uint64_t now(void *ctx) {
+    return ((probe_host *)ctx)->clock_us;
+}
+
+static uint32_t size(void *ctx, const char *name) {
+    return tfx_mac_size(&((probe_host *)ctx)->files, name);
+}
+
+static int read_file(void *ctx, const char *name, uint8_t *data, uint32_t cap) {
+    return tfx_mac_read(&((probe_host *)ctx)->files, name, data, cap);
+}
+
+static int find(void *ctx, const char *name, uint16_t attrs, uint32_t i, char out[13]) {
+    return tfx_mac_find(&((probe_host *)ctx)->files, name, attrs, i, out);
+}
+
+static const char *env(void *ctx, const char *name) {
+    (void)ctx;
+    return strcmp(name, "DID") ? NULL : TFX_MAC_DID;
+}
+
+static void log_message(void *ctx, const char *message) {
+    (void)ctx;
+    fprintf(stderr, "%s\n", message);
+}
+
+static int write_frame(const char *path, const uint8_t *pixels, const uint8_t *palette) {
+    FILE *out = fopen(path, "wb");
+    if (!out)
+        return 0;
+    fputs("P6\n320 200\n255\n", out);
+    for (unsigned i = 0; i < 64000; i++) {
+        const uint8_t *rgb = palette + 3 * pixels[i];
+        for (unsigned channel = 0; channel < 3; channel++)
+            fputc((rgb[channel] << 2) | (rgb[channel] >> 4), out);
+    }
+    int ok = !ferror(out);
+    return fclose(out) == 0 && ok;
+}
+
+int tfx_probe_run(const char *game, const char *output,
+                  tfx *(*create)(const tfx_host *, const tfx_config *),
+                  tfx_step_result (*step)(tfx *),
+                  const uint8_t *(*frame)(const tfx *, const uint8_t **),
+                  void (*destroy)(tfx *), void (*key)(tfx *, uint8_t)) {
+    tfx_mac_profile profile;
+    if (!tfx_mac_profile_check(game, &profile)) {
+        fprintf(stderr, "%s\n", profile.message);
+        return 2;
+    }
+    probe_host host = {.clock_us = 1000000};
+    if (snprintf(host.files.root, sizeof host.files.root, "%s", game) >= sizeof host.files.root)
+        return 2;
+    tfx_host callbacks = {
+        .ctx = &host, .now_us = now, .size = size, .read = read_file,
+        .find = find, .getenv = env, .print = log_message, .diag = log_message,
+    };
+    const char *argv[] = {"TFX.EXE", profile.flow_script};
+    tfx_config config = {2, argv};
+    tfx *core = create(&callbacks, &config);
+    if (!core) {
+        fputs("The released game code could not create a session.\n", stderr);
+        return 3;
+    }
+    unsigned frames = 0;
+    const uint8_t *pixels = NULL;
+    const uint8_t *palette = NULL;
+    tfx_step_result result = TFX_STEP_WAIT;
+    for (unsigned ms = 0; ms < 30000; ms++, host.clock_us += 1000) {
+        if (ms == 4000)
+            key(core, 0x01);
+        if (ms == 4010)
+            key(core, 0x81);
+        result = step(core);
+        if (result == TFX_STEP_ENDED)
+            break;
+        if (result == TFX_STEP_FRAME) {
+            frames++;
+            pixels = frame(core, &palette);
+        }
+    }
+    printf("%s: %u frames in the Linux process\n", profile.edition, frames);
+    int ok = frames && pixels && palette && result != TFX_STEP_ENDED;
+    if (ok && output && !write_frame(output, pixels, palette)) {
+        fprintf(stderr, "Could not write the final frame to %s.\n", output);
+        ok = 0;
+    }
+    destroy(core);
+    return ok ? 0 : 3;
+}

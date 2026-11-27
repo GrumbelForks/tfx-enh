@@ -39,18 +39,29 @@
         let
           pkgs = nixpkgs.legacyPackages.${system};
           preparedGame = prepareGameData pkgs gameData;
+          useReleaseCore = tfxCore == null && system == "x86_64-linux";
+          macRelease = pkgs.fetchurl {
+            url = "https://github.com/Buyukcaglar/tfx-enh/releases/download/v0.1/TFX-Enhanced-0.1-macos.zip";
+            sha256 = "4b769cf2fb73e065cf03c933d816f9d0f672758045871a54cfbefa56a33d6539";
+          };
         in pkgs.stdenv.mkDerivation {
-          pname = if tfxCore == null then "tfx-enh-host" else "tfx-enh";
+          pname = if tfxCore == null && !useReleaseCore then "tfx-enh-host" else "tfx-enh";
           version = "0-unstable";
           src = lib.cleanSource ./.;
-          nativeBuildInputs = [ pkgs.cmake ] ++ lib.optional (gameData != null) pkgs.makeWrapper;
+          nativeBuildInputs = [ pkgs.cmake ] ++ lib.optional (gameData != null || useReleaseCore) pkgs.makeWrapper;
           buildInputs = [ pkgs.sdl3 ];
           cmakeFlags = [ "-DTFX_SDL3=ON" ] ++ lib.optionals (tfxCore != null) [
             "-DTFX_CORE_LIBRARY=${lib.getLib tfxCore}/lib/libtfx_core.a"
             "-DTFX_CORE_INCLUDE_DIR=${lib.getDev tfxCore}/include"
-          ];
+          ] ++ lib.optional useReleaseCore "-DTFX_RELEASE_CORE=ON";
           doCheck = true;
-          postFixup = lib.optionalString (gameData != null) ''
+          postFixup = lib.optionalString useReleaseCore ''
+            mkdir -p "$out/share/tfx-enh"
+            install -m644 "$src/tools/linux/"{launch-release,release_image}.py "$out/share/tfx-enh/"
+            makeWrapper ${pkgs.python3}/bin/python3 "$out/bin/tfx-sdl" \
+              --add-flags "$out/share/tfx-enh/launch-release.py" \
+              --add-flags "${macRelease} $out/lib/libtfx-sdl-release.so ${pkgs.llvm}/bin/llvm-objdump"
+          '' + lib.optionalString (gameData != null) ''
             wrapProgram "$out/bin/tfx-sdl" --set TFX_GAME ${lib.escapeShellArg (toString preparedGame)}
           '';
           meta.mainProgram = "tfx-sdl";

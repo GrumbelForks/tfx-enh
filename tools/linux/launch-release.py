@@ -1,0 +1,46 @@
+# SPDX-FileCopyrightText: Ingo Ruhnke <grumbel@gmail.com>
+# SPDX-License-Identifier: MIT
+
+"""Start the Linux SDL3 host with the pinned release's translated game code."""
+
+import ctypes
+import os
+from pathlib import Path
+import sys
+import tempfile
+
+from release_image import ReleaseImage, x86_slice
+
+
+def main():
+    binary_zip, library, objdump, *options = sys.argv[1:]
+    with tempfile.TemporaryDirectory(prefix="tfx-release-") as directory:
+        data = x86_slice(binary_zip)
+        binary = Path(directory) / "tfx-x86"
+        binary.write_bytes(data)
+        release = ReleaseImage(data, binary, objdump)
+
+    frontend = ctypes.CDLL(library)
+    resolve_type = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_char_p)
+
+    @resolve_type
+    def resolve(name):
+        try:
+            return release.address(name.decode())
+        except KeyError:
+            print(f"Missing game function in the pinned release: {name.decode()}", file=sys.stderr)
+            return None
+
+    frontend.tfx_release_bind.argtypes = (resolve_type,)
+    frontend.tfx_release_bind.restype = ctypes.c_int
+    if not frontend.tfx_release_bind(resolve):
+        return 1
+    args = [os.fsencode(arg) for arg in ["tfx-sdl", *options]]
+    argv = (ctypes.c_char_p * (len(args) + 1))(*args)
+    frontend.tfx_linux_main.argtypes = (ctypes.c_int, ctypes.POINTER(ctypes.c_char_p))
+    frontend.tfx_linux_main.restype = ctypes.c_int
+    return frontend.tfx_linux_main(len(args), argv)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -96,9 +96,9 @@ The source published here is the project's own code around the game:
 | `launcher/` | `launcher.json` and `setup.ps1` for sp00nznet's recomp-launcher: the setup downloads the latest Windows release and writes `TFX (recomp).cmd` |
 | `.github/workflows/installer.yml` | builds that launcher's installer; a `v*` tag attaches it to the tag's release |
 
-The game core itself, a translation of the original program, is **not**
-published, so the full program does not build from this repository; the
-portable host libraries and their tests do:
+Upstream publishes the translated game code inside its release binaries.
+This repository builds the portable host libraries and their tests from
+source:
 
 ```
 cmake -S . -B build
@@ -106,14 +106,17 @@ cmake --build build
 ctest --test-dir build
 ```
 
-On x86-64 and AArch64 Linux, `nix build` builds and tests the published
-host libraries, installs their headers and compiles the SDL3 frontend.
+On Linux, `nix build` builds and tests the host libraries and compiles the
+SDL3 frontend. On x86-64 the Nix launcher loads the translated x86-64 game
+code from the pinned TFX Enhanced v0.1 macOS release into a Linux process.
+The SDL3 host supplies the window, input, audio and file access. DOSBox is
+used only to extract the original game files from a CD input.
 `nix develop` provides a C compiler, CMake and SDL3.
 
 The SDL3 frontend presents the original framebuffer in a resizable 4:3
 window and provides keyboard, mouse and stereo audio. Alt+Enter toggles
-fullscreen. A build that includes the game core can run it as
-`tfx-sdl --game /path/to/game`. The game path can be an installed folder
+fullscreen. On x86-64 Linux, run `nix run . -- --game /path/to/game`.
+The game path can be an installed folder
 or ZIP. Use `--store DIR` for an explicit save and configuration
 directory, `--fullscreen` to start fullscreen, or `--no-audio` to mute
 playback. The positional form `tfx-sdl PATH [SAVE_DIR]` also works.
@@ -140,12 +143,12 @@ For a disc image, Nix extracts the data track, runs the original installer
 unattended in DOSBox during the build, and adds `DID.DAT` from the disc.
 For an installed copy, point the input at the folder containing
 `DID.DAT`, `TFX.DAT` and `START.EXE`. Nix copies the input into its store.
-Saves and configuration use the usual writable paths. In a core-enabled
-build, omit `--check` to play natively. Pass `--game PATH` to select a
+Saves and configuration use the usual writable paths. On x86-64, omit
+`--check` to play. Pass `--game PATH` to select a
 different installed copy for one run.
 
-A flake that supplies a Linux core package can expose the complete
-program as its default package:
+A flake that supplies a Linux core package can use it in place of the
+release binary bridge, including on AArch64:
 
 ```nix
 packages.${system}.default = tfx-enh.lib.mkPackage {

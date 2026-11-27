@@ -1,0 +1,113 @@
+# SPDX-FileCopyrightText: Ingo Ruhnke <grumbel@gmail.com>
+# SPDX-License-Identifier: MIT
+
+"""Load the pinned macOS x86-64 game code in a Linux process."""
+
+import ctypes
+import hashlib
+import mmap
+import os
+import re
+import struct
+import subprocess
+import zipfile
+
+BASE = 0x100000000
+RELEASE_SHA256 = "cc38f9c25e77931fe59470f16a8a3e81f7562b816b62473d4dd8946251947986"
+UNPACK = struct.unpack_from
+
+
+def x86_slice(release):
+    with zipfile.ZipFile(release) as archive:
+        image = archive.read("TFX.app/Contents/MacOS/TFX")
+    if hashlib.sha256(image).hexdigest() != RELEASE_SHA256:
+        raise ValueError("Expected the macOS executable from TFX Enhanced v0.1.")
+    _, count = UNPACK(">II", image)
+    for i in range(count):
+        cpu, _, offset, size, _ = UNPACK(">IIIII", image, 8 + 20 * i)
+        if cpu == 0x01000007:
+            return image[offset:offset + size]
+    raise ValueError("No x86-64 Mach-O slice found.")
+
+
+def image_metadata(data):
+    segments, symbols = [], {}
+    cursor = 32
+    count, = UNPACK("<I", data, 16)
+    for _ in range(count):
+        command, size = UNPACK("<II", data, cursor)
+        if command == 0x19:  # LC_SEGMENT_64
+            _, address, length, file_off, file_size, _, prot = UNPACK(
+                "<16sQQQQii", data, cursor + 8
+            )
+            if file_size:
+                segments.append((address - BASE, length, file_off, file_size, prot))
+        if command == 2:  # LC_SYMTAB
+            symoff, nsyms, stroff, _ = UNPACK("<IIII", data, cursor + 8)
+            for i in range(nsyms):
+                index, kind, _, _, address = UNPACK("<IBBHQ", data, symoff + i * 16)
+                if index and kind & 0x0e:
+                    pos = stroff + index
+                    symbols[data[pos:data.index(b"\0", pos)].decode()] = address - BASE
+        cursor += size
+    return segments, symbols
+
+
+def fixups(objdump, binary, table):
+    output = subprocess.check_output([objdump, "--macho", table, binary], text=True)
+    for line in output.splitlines():
+        match = re.search(r"\b0x([0-9a-fA-F]+)\s+(.*)", line)
+        if match:
+            yield int(match[1], 16) - BASE, match[2].split()
+
+
+class ReleaseImage:
+    def __init__(self, data, binary, objdump):
+        segments, self.symbols = image_metadata(data)
+        span = max(offset + size for offset, size, *_ in segments)
+        self.memory = mmap.mmap(-1, span, prot=mmap.PROT_READ | mmap.PROT_WRITE)
+        self.base = ctypes.addressof(ctypes.c_char.from_buffer(self.memory))
+        self.guard = ctypes.c_uint64(int.from_bytes(os.urandom(8), "little"))
+        self.traps = []
+        self.libraries = (ctypes.CDLL(None), ctypes.CDLL("libm.so.6"))
+        for offset, _, start, size, _ in segments:
+            self.memory[offset:offset + size] = data[start:start + size]
+
+        for offset, fields in fixups(objdump, binary, "--rebase"):
+            if fields != ["pointer"]:
+                raise ValueError(f"Unexpected rebase type: {fields}")
+            pointer, = UNPACK("<Q", self.memory, offset)
+            struct.pack_into("<Q", self.memory, offset, pointer + self.base - BASE)
+
+        for table in ("--bind", "--lazy-bind"):
+            for offset, fields in fixups(objdump, binary, table):
+                library, name = fields[-2:]
+                address = self.resolve(library, name)
+                struct.pack_into("<Q", self.memory, offset, address)
+
+        protect = self.libraries[0].mprotect
+        protect.argtypes = (ctypes.c_void_p, ctypes.c_size_t, ctypes.c_int)
+        for offset, size, _, _, prot in segments:
+            if protect(self.base + offset, size, prot):
+                raise OSError("Could not set Mach-O segment permissions.")
+
+    def resolve(self, library, name):
+        if name == "___stack_chk_guard":
+            return ctypes.addressof(self.guard)
+        if library == "libSystem" and name.startswith("_"):
+            native = {"___bzero": "bzero", "___error": "__errno_location"}.get(name, name[1:])
+            for handle in self.libraries:
+                symbol = getattr(handle, native, None)
+                if symbol:
+                    return ctypes.cast(symbol, ctypes.c_void_p).value
+
+        @ctypes.CFUNCTYPE(None)
+        def unsupported():
+            os.write(2, f"Unsupported macOS import reached: {library} {name}\n".encode())
+            os._exit(85)
+
+        self.traps.append(unsupported)
+        return ctypes.cast(unsupported, ctypes.c_void_p).value
+
+    def address(self, name):
+        return self.base + self.symbols["_" + name]

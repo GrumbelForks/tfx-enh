@@ -1,8 +1,10 @@
 #include "session.h"
 
-#include "config/cfg.h"
 #include "present.h"
+#ifndef TFX_RELEASE_CORE
+#include "config/cfg.h"
 #include "settings.h"
+#endif
 
 #include <stdio.h>
 #include <string.h>
@@ -69,6 +71,7 @@ static void say(tfx_mac_session *s, const char *kind, const char *message) {
 static void h_print(void *ctx, const char *message) { say(ctx, "print", message); }
 static void h_diag(void *ctx, const char *message) { say(ctx, "diag", message); }
 
+#ifndef TFX_RELEASE_CORE
 /* the devices TFX.CFG selects (read as START.EXE does: SOUNDFX 1 without
  * music gives the AdLib's) and how they are played here */
 static void describe(tfx_mac_session *s) {
@@ -83,6 +86,7 @@ static void describe(tfx_mac_session *s) {
     tfx_mac_sound_describe(g.soundfx, g.music_state == 0 ? 0 : g.music, s->cd != NULL, d, sizeof d);
     snprintf(s->audio, sizeof s->audio, "%s%s", ok ? "" : "TFX.CFG absent: ", d);
 }
+#endif
 
 int tfx_mac_session_start(tfx_mac_session *s, const char *root, const char *store) {
     s->error[0] = 0;
@@ -116,8 +120,10 @@ int tfx_mac_session_start(tfx_mac_session *s, const char *root, const char *stor
     }
     if (!s->mixer)
         s->cd = NULL;
+#ifndef TFX_RELEASE_CORE
     describe(s);
     say(s, "audio", s->audio);
+#endif
     tfx_host h = {.ctx = s, .now_us = h_now, .size = h_size, .read = h_read, .write = h_write, .find = h_find,
                   .getenv = h_getenv, .audio_port = h_audio_port, .pcm = h_pcm, .print = h_print, .diag = h_diag};
     if (s->cd)
