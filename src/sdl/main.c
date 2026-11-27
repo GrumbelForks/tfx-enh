@@ -188,6 +188,14 @@ static SDL_Texture *render_enhanced(tfx_mac_session *session, SDL_Renderer *rend
         SDL_UpdateTexture(frame->texture, NULL, frame->pixels, w * 4) ? frame->texture : NULL;
 }
 
+static void update_window_title(SDL_Window *window, bool enhanced) {
+    char title[96];
+    snprintf(title, sizeof title, "TFX Enhanced%s · Ctrl+Shift+M %s mouse",
+             enhanced ? " · Enhanced 3D" : "",
+             SDL_GetWindowRelativeMouseMode(window) ? "releases" : "captures");
+    SDL_SetWindowTitle(window, title);
+}
+
 static int play(tfx_mac_session *session, SDL_Window *window, SDL_Renderer *renderer,
                 SDL_Texture *texture, bool enhanced) {
     uint8_t pixels[FRAME_W * FRAME_H * 4];
@@ -218,6 +226,7 @@ static int play(tfx_mac_session *session, SDL_Window *window, SDL_Renderer *rend
                             fprintf(stderr, "SDL mouse capture: %s\n", SDL_GetError());
                         else {
                             fprintf(stderr, "Mouse %s.\n", capture ? "captured" : "released");
+                            update_window_title(window, enhanced);
                             mouse.carry_x = mouse.carry_y = 0;
                             if (!capture) {
                                 float x, y;
@@ -235,7 +244,7 @@ static int play(tfx_mac_session *session, SDL_Window *window, SDL_Renderer *rend
                         if (!enhanced)
                             tfx_enhanced(session->core, 0, 0);
                         redraw = true;
-                        SDL_SetWindowTitle(window, enhanced ? "TFX Enhanced · Enhanced 3D" : "TFX Enhanced");
+                        update_window_title(window, enhanced);
                     }
                     break;
                 }
@@ -252,8 +261,10 @@ static int play(tfx_mac_session *session, SDL_Window *window, SDL_Renderer *rend
                 uint8_t bytes[2 * 128 * 2 + 4];
                 int count = tfx_keys_release_all(&held, bytes, sizeof bytes);
                 send_keys(session->core, bytes, count);
-                if (SDL_GetWindowRelativeMouseMode(window))
+                if (SDL_GetWindowRelativeMouseMode(window)) {
                     SDL_SetWindowRelativeMouseMode(window, false);
+                }
+                update_window_title(window, enhanced);
                 mouse.buttons = 0;
                 mouse.carry_x = mouse.carry_y = 0;
                 tfx_mouse(session->core, (uint16_t)mouse.x, (uint16_t)mouse.y, 0);
@@ -335,10 +346,11 @@ int tfx_sdl_run(const char *game, const char *store, tfx_mac_pack *pack, const c
     if (options->fullscreen)
         flags |= SDL_WINDOW_FULLSCREEN;
     if (!SDL_Init(SDL_INIT_VIDEO) ||
-        !SDL_CreateWindowAndRenderer(options->enhanced ? "TFX Enhanced · Enhanced 3D" : "TFX Enhanced", 960, 720,
+        !SDL_CreateWindowAndRenderer("TFX Enhanced", 960, 720,
                                      flags, &window, &renderer) ||
         !SDL_SetRenderLogicalPresentation(renderer, VIEW_W, VIEW_H, SDL_LOGICAL_PRESENTATION_LETTERBOX))
         goto done;
+    update_window_title(window, options->enhanced);
     texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, FRAME_W, FRAME_H);
     if (!texture || !SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST))
         goto done;
