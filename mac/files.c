@@ -24,37 +24,37 @@ static const char *relative(const char *dos) {
     return dos;
 }
 
-static void append(char *out, size_t n, const char *part) {
+static int append(char *out, size_t n, const char *part) {
     size_t l = strlen(out);
-    snprintf(out + l, n > l ? n - l : 0, "/%s", part);
+    int written = snprintf(out + l, n - l, "/%s", part);
+    return written >= 0 && (size_t)written < n - l;
 }
 
 int tfx_mac_resolve(const char *dir, const char *dos, char *out, size_t n, int last_may_miss) {
     char buf[TFX_MAC_PATH];
-    snprintf(buf, sizeof buf, "%s", relative(dos));
-    snprintf(out, n, "%s", dir);
+    if (snprintf(buf, sizeof buf, "%s", relative(dos)) >= (int)sizeof buf ||
+        snprintf(out, n, "%s", dir) >= (int)n)
+        return 0;
     char *save, *part = strtok_r(buf, "\\/", &save);
     while (part) {
         char *next = strtok_r(NULL, "\\/", &save);
+        if (!strcmp(part, ".."))
+            return 0;
         int found = 0;
         if (strcmp(part, ".")) {
             DIR *d = opendir(out);
             struct dirent *e;
             while (d && (e = readdir(d)))
                 if (!strcasecmp(e->d_name, part)) {
-                    append(out, n, e->d_name);
-                    found = 1;
+                    found = append(out, n, e->d_name) ? 1 : -1;
                     break;
                 }
             if (d)
                 closedir(d);
         } else
             found = 1;
-        if (!found) {
-            if (next || !last_may_miss)
-                return 0;
-            append(out, n, part);
-        }
+        if (found < 0 || (!found && (next || !last_may_miss || !append(out, n, part))))
+            return 0;
         part = next;
     }
     return 1;
@@ -76,9 +76,27 @@ int tfx_mac_match(const char *pattern, const char *name) {
     return !*name;
 }
 
+static const char *base_name(const char *dos) {
+    const char *b = dos;
+    for (const char *q = dos; *q; q++)
+        if (*q == '\\' || *q == '/' || *q == ':')
+            b = q + 1;
+    return b;
+}
+
+static const char *store_for(const tfx_mac_files *f, const char *dos) {
+#ifdef __linux__
+    if (f->config[0] && !strcasecmp(base_name(dos), "TFX.CFG"))
+        return f->config;
+#else
+    (void)dos;
+#endif
+    return f->store;
+}
+
 /* the file a read sees: the store's, else the originals' (regular files only) */
 static FILE *open_read(const tfx_mac_files *f, const char *dos) {
-    const char *dirs[2] = {f->store, f->root};
+    const char *dirs[2] = {store_for(f, dos), f->root};
     for (int k = 0; k < 2; k++) {
         char full[TFX_MAC_PATH];
         struct stat st;
@@ -93,8 +111,9 @@ static FILE *open_read(const tfx_mac_files *f, const char *dos) {
 static int pack_read(const tfx_mac_files *f, const char *dos) {
     char full[TFX_MAC_PATH];
     struct stat st;
+    const char *store = store_for(f, dos);
     if (f->root[0] || !f->pack ||
-        (f->store[0] && tfx_mac_resolve(f->store, dos, full, sizeof full, 0) && !stat(full, &st) && S_ISREG(st.st_mode)))
+        (store[0] && tfx_mac_resolve(store, dos, full, sizeof full, 0) && !stat(full, &st) && S_ISREG(st.st_mode)))
         return -1;
     return tfx_mac_pack_find(f->pack, relative(dos));
 }
@@ -128,26 +147,25 @@ int tfx_mac_read(const tfx_mac_files *f, const char *dos, uint8_t *buf, uint32_t
     return !bad && n > 0;
 }
 
-static const char *base_name(const char *dos) {
-    const char *b = dos;
-    for (const char *q = dos; *q; q++)
-        if (*q == '\\' || *q == '/' || *q == ':')
-            b = q + 1;
-    return b;
-}
-
 int tfx_mac_write(const tfx_mac_files *f, const char *dos, const uint8_t *buf, uint32_t n) {
     const char *b = base_name(dos);
-    if (!f->store[0] || !*b || !strcmp(b, ".") || !strcmp(b, ".."))
+    const char *store = store_for(f, dos);
+    if (!store[0] || !*b || !strcmp(b, ".") || !strcmp(b, ".."))
         return 0;
-    mkdir(f->store, 0755);
+    mkdir(store, 0700);
     char full[TFX_MAC_PATH], tmp[TFX_MAC_PATH + 16];
-    if (!tfx_mac_resolve(f->store, b, full, sizeof full, 1))
+    if (!tfx_mac_resolve(store, b, full, sizeof full, 1))
         return 0;
-    snprintf(tmp, sizeof tmp, "%s.part", full);
-    FILE *h = fopen(tmp, "wb");
-    if (!h)
+    snprintf(tmp, sizeof tmp, "%s.part.XXXXXX", full);
+    int fd = mkstemp(tmp);
+    if (fd < 0)
         return 0;
+    FILE *h = fdopen(fd, "wb");
+    if (!h) {
+        close(fd);
+        unlink(tmp);
+        return 0;
+    }
     int ok = fwrite(buf, 1, n, h) == n;
     ok &= fflush(h) == 0 && fsync(fileno(h)) == 0;
     ok &= fclose(h) == 0;
@@ -165,11 +183,12 @@ int tfx_mac_write_kept(const tfx_mac_files *f, const char *dos, const uint8_t *b
     const char *b = base_name(dos);
     char full[TFX_MAC_PATH];
     struct stat st;
-    if (f->store[0] && *b && strcmp(b, ".") && strcmp(b, "..") && tfx_mac_resolve(f->store, b, full, sizeof full, 0) &&
+    const char *store = store_for(f, dos);
+    if (store[0] && *b && strcmp(b, ".") && strcmp(b, "..") && tfx_mac_resolve(store, b, full, sizeof full, 0) &&
         !stat(full, &st) && S_ISREG(st.st_mode) && st.st_size > 0) {
         char dir[TFX_MAC_PATH + 16], low[16], from[TFX_MAC_PATH + 48], to[TFX_MAC_PATH + 48];
-        snprintf(dir, sizeof dir, "%s/.history", f->store);
-        mkdir(dir, 0755);
+        snprintf(dir, sizeof dir, "%s/.history", store);
+        mkdir(dir, 0700);
         const char *name = base_name(full);
         size_t i = 0;
         for (; name[i] && i < sizeof low - 1; i++)
@@ -195,10 +214,17 @@ int tfx_mac_find(const tfx_mac_files *f, const char *pattern, uint16_t attr, uin
     const char *b = base_name(pattern);
     char dir[TFX_MAC_PATH];
     snprintf(dir, sizeof dir, "%.*s", (int)(b - pattern), pattern);
-    const char *dirs[2] = {f->store, f->root};
+    const char *dirs[] = {
+        f->store,
+#ifdef __linux__
+        f->config,
+#endif
+        f->root
+    };
+    const size_t original = sizeof dirs / sizeof dirs[0] - 1;
     static char names[512][13];
     uint32_t n = 0;
-    for (int r = 0; r < 2; r++) {
+    for (size_t r = 0; r <= original; r++) {
         char full[TFX_MAC_PATH];
         uint32_t first = n;
         if (!dirs[r][0] || !tfx_mac_resolve(dirs[r], dir, full, sizeof full, 0))
@@ -206,6 +232,8 @@ int tfx_mac_find(const tfx_mac_files *f, const char *pattern, uint16_t attr, uin
         DIR *d = opendir(full);
         struct dirent *e;
         while (d && (e = readdir(d)) && n < 512) {
+            if (r != original && dirs[r] != store_for(f, e->d_name))
+                continue;
             size_t len = strlen(e->d_name);
             if (e->d_name[0] == '.' || len > 12 || !tfx_mac_match(b, e->d_name) || strstr(e->d_name, ".part"))
                 continue;
@@ -266,18 +294,66 @@ int tfx_mac_find(const tfx_mac_files *f, const char *pattern, uint16_t attr, uin
     return 1;
 }
 
-int tfx_mac_store_ready(const tfx_mac_files *f, char *why, size_t cap) {
+#ifdef __linux__
+static int xdg_path(char out[TFX_MAC_PATH], const char *variable, const char *fallback) {
+    const char *base = getenv(variable);
+    if (!base || base[0] != '/') {
+        base = getenv("HOME");
+        if (!base || base[0] != '/')
+            return 0;
+    } else {
+        fallback = "";
+    }
+    return snprintf(out, TFX_MAC_PATH, "%s%s/tfx-enh", base, fallback) < TFX_MAC_PATH;
+}
+
+int tfx_linux_user_paths(tfx_mac_files *f, char *why, size_t cap) {
+    if (xdg_path(f->store, "XDG_STATE_HOME", "/.local/state") &&
+        xdg_path(f->config, "XDG_CONFIG_HOME", "/.config"))
+        return 1;
+    snprintf(why, cap, "Cannot resolve the XDG state and config paths. Check HOME and the XDG environment.");
+    return 0;
+}
+#endif
+
+static int make_dir(const char *dir) {
+    if (mkdir(dir, 0700) == 0 || errno == EEXIST)
+        return 1;
+    if (errno != ENOENT)
+        return 0;
+    char parent[TFX_MAC_PATH];
+    const char *slash = strrchr(dir, '/');
+    if (!slash || slash == dir)
+        return 0;
+    size_t n = (size_t)(slash - dir);
+    memcpy(parent, dir, n);
+    parent[n] = 0;
+    return make_dir(parent) && (mkdir(dir, 0700) == 0 || errno == EEXIST);
+}
+
+static int ready(const char *dir, char *why, size_t cap) {
     char probe[TFX_MAC_PATH + 16];
-    snprintf(probe, sizeof probe, "%s/.probe", f->store);
-    mkdir(f->store, 0755);
-    FILE *h = fopen(probe, "wb");
-    int ok = h && fputc(0, h) == 0 && fflush(h) == 0;
-    int err = errno;
-    if (h)
-        fclose(h);
-    unlink(probe);
-    if (!ok)
-        snprintf(why, cap, "The saved data folder cannot be written (%s): %s. TFX keeps its settings, pilots and "
-                           "scores there.", strerror(err), f->store);
-    return ok;
+    snprintf(probe, sizeof probe, "%s/.probe.XXXXXX", dir);
+    if (*dir && make_dir(dir)) {
+        int fd = mkstemp(probe);
+        if (fd >= 0) {
+            close(fd);
+            if (unlink(probe) == 0)
+                return 1;
+        }
+    } else if (!*dir) {
+        errno = EINVAL;
+    }
+    snprintf(why, cap, "The user folder cannot be written (%s): %s", strerror(errno), dir);
+    return 0;
+}
+
+int tfx_mac_store_ready(const tfx_mac_files *f, char *why, size_t cap) {
+    if (!ready(f->store, why, cap))
+        return 0;
+#ifdef __linux__
+    if (f->config[0])
+        return ready(f->config, why, cap);
+#endif
+    return 1;
 }

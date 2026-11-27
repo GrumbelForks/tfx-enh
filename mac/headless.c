@@ -132,8 +132,16 @@ static uint64_t fnv(uint64_t h, const uint8_t *p, size_t n) {
 int main(int argc, char **argv) {
     if (argc < 4) {
         fprintf(stderr, "usage: tfx_headless <game folder> <store> <frames> [frame:scan,..]\n");
+#ifdef __linux__
+        fprintf(stderr, "Use - for the default XDG state and config directories.\n");
+#endif
         return 2;
     }
+    const char *store = argv[2];
+#ifdef __linux__
+    if (!strcmp(store, "-"))
+        store = "";
+#endif
     long limit = atol(argv[3]);
     tfx_mac_profile prof;
     static tfx_mac_pack pack;
@@ -173,7 +181,7 @@ int main(int argc, char **argv) {
     uint64_t sound = 0xcbf29ce484222325ull, sound_frames = 0;
     int32_t sound_peak = 0;
     s.files.pack = zipped ? &pack : NULL;
-    if (!tfx_mac_session_start(&s, zipped ? "" : argv[1], argv[2])) {
+    if (!tfx_mac_session_start(&s, zipped ? "" : argv[1], store)) {
         fprintf(stderr, "%s\n", s.error[0] ? s.error : "no core");
         return s.error[0] ? 3 : 1;
     }

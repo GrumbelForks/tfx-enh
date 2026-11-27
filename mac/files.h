@@ -28,6 +28,9 @@ typedef struct tfx_mac_files {
     /* the program's copy of the game's files (pack.h), read in the
      * originals' place when root is empty; NULL: none */
     const struct tfx_mac_pack *pack;
+#ifdef __linux__
+    char config[TFX_MAC_PATH]; /* TFX.CFG when using the default XDG store */
+#endif
 } tfx_mac_files;
 
 /* the DID variable the game's paths start from */
@@ -47,9 +50,12 @@ int tfx_mac_write(const tfx_mac_files *f, const char *dos, const uint8_t *buf, u
 #define TFX_MAC_KEPT 3
 int tfx_mac_write_kept(const tfx_mac_files *f, const char *dos, const uint8_t *buf, uint32_t n);
 int tfx_mac_find(const tfx_mac_files *f, const char *pattern, uint16_t attr, uint32_t k, char name[13]);
-/* the store created and written to (a hidden probe, removed) before the
- * game runs (M08: the game finds a store it cannot write only when it
- * next saves, and stops there); 1 ready, else 0 and why */
+#ifdef __linux__
+/* Select the default XDG locations. Store readiness creates them. */
+int tfx_linux_user_paths(tfx_mac_files *f, char *why, size_t cap);
+#endif
+/* Create the user directories and verify they accept writes before the game
+ * runs. Return 1 when ready or write the reason to why. */
 int tfx_mac_store_ready(const tfx_mac_files *f, char *why, size_t cap);
 
 #endif

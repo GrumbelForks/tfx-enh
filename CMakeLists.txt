@@ -1,10 +1,3 @@
-# TFX Enhanced, public source: the host's portable code that stands on its
-# own (the file formats, the CD image, the OPL2 synthesizer, presentation
-# and input helpers) and its test. The game's translated core is not
-# published, so the program itself (src/win, mac/) does not build from this
-# repository; its Windows build is on the Releases page.
-#
-#   cmake -S . -B build && cmake --build build && ctest --test-dir build
 cmake_minimum_required(VERSION 3.20)
 project(tfx_enh C)
 
@@ -22,6 +15,8 @@ add_library(tfx_portable STATIC
   src/host/dospath.c
   src/host/scancode.c
   src/host/present.c
+  src/host/profile.c
+  src/host/mixer.c
   src/audio/opl2.c
 )
 target_include_directories(tfx_portable PUBLIC src include)
@@ -33,3 +28,38 @@ enable_testing()
 add_executable(test_pack tests/test_pack.c)
 target_link_libraries(test_pack PRIVATE tfx_portable)
 add_test(NAME pack COMMAND test_pack)
+
+include(GNUInstallDirs)
+install(TARGETS tfx_portable ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+install(FILES include/tfx/core.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/tfx)
+install(DIRECTORY src/host/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/host
+        FILES_MATCHING PATTERN "*.h" PATTERN "userfiles.h" EXCLUDE PATTERN "settings.h" EXCLUDE)
+install(FILES src/audio/opl2.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/audio)
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  find_package(Threads REQUIRED)
+  add_library(tfx_posix STATIC
+    mac/cdaudio.c mac/files.c mac/midi.c mac/mixer.c mac/music.c mac/opl2.c
+    mac/pack.c mac/present.c mac/profile.c
+  )
+  target_link_libraries(tfx_posix PUBLIC tfx_portable Threads::Threads)
+  target_include_directories(tfx_posix PUBLIC mac)
+  install(TARGETS tfx_posix ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+  install(FILES mac/files.h mac/pack.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/tfx)
+
+  add_executable(test_xdg tests/test_xdg.c)
+  target_link_libraries(test_xdg PRIVATE tfx_posix)
+  add_test(NAME xdg COMMAND test_xdg)
+
+  set(TFX_CORE_LIBRARY "" CACHE FILEPATH "Library providing the TFX core and game configuration parser")
+  set(TFX_CORE_INCLUDE_DIR "" CACHE PATH "Private source include directory containing config/cfg.h")
+  if(TFX_CORE_LIBRARY)
+    if(NOT EXISTS "${TFX_CORE_INCLUDE_DIR}/config/cfg.h")
+      message(FATAL_ERROR "Set TFX_CORE_INCLUDE_DIR to the directory containing config/cfg.h")
+    endif()
+    add_executable(tfx_headless mac/headless.c mac/session.c mac/settings.c)
+    target_include_directories(tfx_headless PRIVATE "${TFX_CORE_INCLUDE_DIR}")
+    target_link_libraries(tfx_headless PRIVATE "${TFX_CORE_LIBRARY}" tfx_posix)
+    install(TARGETS tfx_headless RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+  endif()
+endif()

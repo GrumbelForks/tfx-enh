@@ -1,11 +1,11 @@
 #include "profile.h"
 
-#include <CommonCrypto/CommonDigest.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
 
 #include "files.h"
+#include "host/sha256.h"
 #include "pack.h"
 
 static const struct known {
@@ -38,33 +38,27 @@ int tfx_mac_sha256_file(const char *path, char hex[65]) {
     FILE *f = fopen(path, "rb");
     if (!f)
         return 0;
-    CC_SHA256_CTX c;
-    CC_SHA256_Init(&c);
+    tfx_sha256 c;
+    tfx_sha256_init(&c);
     static unsigned char buf[1 << 16];
     size_t n;
     while ((n = fread(buf, 1, sizeof buf, f)) > 0)
-        CC_SHA256_Update(&c, buf, (CC_LONG)n);
+        tfx_sha256_add(&c, buf, n);
     int ok = !ferror(f);
     fclose(f);
-    unsigned char d[CC_SHA256_DIGEST_LENGTH];
-    CC_SHA256_Final(d, &c);
-    for (int i = 0; i < CC_SHA256_DIGEST_LENGTH; i++)
-        snprintf(hex + 2 * i, 3, "%02x", d[i]);
+    unsigned char d[32];
+    tfx_sha256_done(&c, d);
+    tfx_sha256_hex(d, hex);
     return ok;
 }
 
 void tfx_mac_sha256_bytes(const void *data, size_t n, char hex[65]) {
-    CC_SHA256_CTX c;
-    CC_SHA256_Init(&c);
-    for (size_t at = 0; at < n;) {
-        size_t k = n - at > (1u << 30) ? (1u << 30) : n - at;
-        CC_SHA256_Update(&c, (const unsigned char *)data + at, (CC_LONG)k);
-        at += k;
-    }
-    unsigned char d[CC_SHA256_DIGEST_LENGTH];
-    CC_SHA256_Final(d, &c);
-    for (int i = 0; i < CC_SHA256_DIGEST_LENGTH; i++)
-        snprintf(hex + 2 * i, 3, "%02x", d[i]);
+    tfx_sha256 c;
+    tfx_sha256_init(&c);
+    tfx_sha256_add(&c, data, n);
+    unsigned char d[32];
+    tfx_sha256_done(&c, d);
+    tfx_sha256_hex(d, hex);
 }
 
 static void fail(tfx_mac_profile *p, tfx_mac_profile_status s, const char *text) {

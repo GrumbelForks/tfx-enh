@@ -85,9 +85,17 @@ static void describe(tfx_mac_session *s) {
 }
 
 int tfx_mac_session_start(tfx_mac_session *s, const char *root, const char *store) {
-    snprintf(s->files.root, sizeof s->files.root, "%s", root);
-    snprintf(s->files.store, sizeof s->files.store, "%s", store);
     s->error[0] = 0;
+    if (snprintf(s->files.root, sizeof s->files.root, "%s", root) >= (int)sizeof s->files.root ||
+        snprintf(s->files.store, sizeof s->files.store, "%s", store) >= (int)sizeof s->files.store) {
+        snprintf(s->error, sizeof s->error, "The game folder or store path is too long.");
+        return 0;
+    }
+#ifdef __linux__
+    s->files.config[0] = 0;
+    if (!*store && !tfx_linux_user_paths(&s->files, s->error, sizeof s->error))
+        return 0;
+#endif
     if (!tfx_mac_store_ready(&s->files, s->error, sizeof s->error)) {
         say(s, "store", s->error);
         return 0;

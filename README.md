@@ -98,13 +98,34 @@ The source published here is the project's own code around the game:
 
 The game core itself, a translation of the original program, is **not**
 published, so the full program does not build from this repository; the
-portable formats and their test do:
+portable host libraries and their tests do:
 
 ```
 cmake -S . -B build
 cmake --build build
 ctest --test-dir build
 ```
+
+On Linux, `nix build` builds and tests the published host libraries and
+installs their headers. `nix develop` provides a C compiler and CMake.
+
+A Linux headless runner can also be built by passing
+`-DTFX_CORE_LIBRARY=/path/to/libtfx_core.a` and
+`-DTFX_CORE_INCLUDE_DIR=/path/to/private/src` to CMake. The library must
+provide the core API and the private configuration helpers. Run it as
+`tfx_headless /path/to/game - 100` to run 100 frames with the default
+Linux paths. The game folder or ZIP is supplied explicitly.
+
+On Linux, the default user paths are:
+
+- Savegames, pilot logs, scores, recordings, and their history go in
+  `$XDG_STATE_HOME/tfx-enh` (default `$HOME/.local/state/tfx-enh`).
+- `TFX.CFG` and its history go in `$XDG_CONFIG_HOME/tfx-enh`
+  (default `$HOME/.config/tfx-enh`). The original copy is the fallback.
+
+Replace `-` with a directory to use an explicit store for all writable
+game files, for example when running a test with scratch saves.
+
 
 ## Licence
 
