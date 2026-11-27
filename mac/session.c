@@ -106,7 +106,7 @@ static void describe(tfx_mac_session *s) {
 }
 #endif
 
-int tfx_mac_session_start(tfx_mac_session *s, const char *root, const char *store) {
+int tfx_mac_session_prepare(tfx_mac_session *s, const char *root, const char *store) {
     s->error[0] = 0;
     if (snprintf(s->files.root, sizeof s->files.root, "%s", root) >= (int)sizeof s->files.root ||
         snprintf(s->files.store, sizeof s->files.store, "%s", store) >= (int)sizeof s->files.store) {
@@ -136,6 +136,12 @@ int tfx_mac_session_start(tfx_mac_session *s, const char *root, const char *stor
         say(s, "store", s->error);
         return 0;
     }
+    return 1;
+}
+
+int tfx_mac_session_start(tfx_mac_session *s, const char *root, const char *store) {
+    if (!tfx_mac_session_prepare(s, root, store))
+        return 0;
     if (!s->mixer)
         s->cd = NULL;
 #ifndef TFX_RELEASE_CORE

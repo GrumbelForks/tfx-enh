@@ -19,6 +19,7 @@ static void usage(FILE *out) {
           "  --store DIR      Save and configuration directory (default: XDG paths)\n"
           "  --fullscreen     Start in fullscreen mode (Alt+Enter toggles it)\n"
           "  --enhanced       Start in Enhanced 3D (Ctrl+Shift+G toggles it)\n"
+          "  --settings       Edit settings and exit (Ctrl+Shift+C opens them in game)\n"
           "  --cd PATH        CUE sheet or CHD for CD audio (default: TFX_CD)\n"
           "  --no-audio       Start without audio output\n"
           "  --check          Validate the game files and exit\n"
@@ -32,6 +33,7 @@ int main(int argc, char **argv) {
         {"store", required_argument, NULL, 's'},
         {"fullscreen", no_argument, NULL, 'f'},
         {"enhanced", no_argument, NULL, 'e'},
+        {"settings", no_argument, NULL, 'p'},
         {"cd", required_argument, NULL, 'd'},
         {"no-audio", no_argument, NULL, 'a'},
         {"check", no_argument, NULL, 'c'},
@@ -50,6 +52,7 @@ int main(int argc, char **argv) {
         case 's': store = optarg; break;
         case 'f': settings.fullscreen = true; break;
         case 'e': settings.enhanced = true; break;
+        case 'p': settings.settings = true; break;
         case 'd': settings.cd = optarg; break;
         case 'a': settings.no_audio = true; break;
         case 'c': check = true; break;

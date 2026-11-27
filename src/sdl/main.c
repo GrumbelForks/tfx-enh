@@ -12,6 +12,7 @@
 #include "joystick.h"
 #include "present.h"
 #include "session.h"
+#include "settings.h"
 
 enum { FRAME_W = 320, FRAME_H = 200, VIEW_W = 640, VIEW_H = 480, AUDIO_RATE = 48000 };
 
@@ -196,8 +197,11 @@ static void update_window_title(SDL_Window *window, bool enhanced) {
     SDL_SetWindowTitle(window, title);
 }
 
+enum { PLAY_EXIT, PLAY_ERROR, PLAY_RESTART };
+
 static int play(tfx_mac_session *session, SDL_Window *window, SDL_Renderer *renderer,
-                SDL_Texture *texture, bool enhanced) {
+                SDL_Texture *texture, SDL_AudioStream *audio, bool *enhanced_mode) {
+    bool enhanced = *enhanced_mode;
     uint8_t pixels[FRAME_W * FRAME_H * 4];
     tfx_keys_held held = {0};
     mouse_state mouse = {.x = VIEW_W / 2, .y = FRAME_H / 2};
@@ -211,13 +215,45 @@ static int play(tfx_mac_session *session, SDL_Window *window, SDL_Renderer *rend
     while (!quit) {
         bool redraw = false;
         SDL_Event event;
-        while (SDL_PollEvent(&event)) {
+        while (!quit && SDL_PollEvent(&event)) {
             switch (event.type) {
             case SDL_EVENT_QUIT:
             case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
                 quit = true;
                 break;
             case SDL_EVENT_KEY_DOWN:
+                if (event.key.scancode == SDL_SCANCODE_C &&
+                    (event.key.mod & SDL_KMOD_CTRL) && (event.key.mod & SDL_KMOD_SHIFT)) {
+                    if (event.key.repeat)
+                        break;
+                    uint8_t bytes[2 * 128 * 2 + 4];
+                    int count = tfx_keys_release_all(&held, bytes, sizeof bytes);
+                    send_keys(session->core, bytes, count);
+                    mouse.buttons = 0;
+                    mouse.carry_x = mouse.carry_y = 0;
+                    tfx_mouse(session->core, (uint16_t)mouse.x, (uint16_t)mouse.y, 0);
+                    SDL_SetWindowRelativeMouseMode(window, false);
+                    SDL_ShowCursor();
+                    SDL_SetWindowTitle(window, "TFX Settings");
+                    if (audio)
+                        SDL_PauseAudioStreamDevice(audio);
+                    tfx_sdl_settings_result settings =
+                        tfx_sdl_settings(renderer, &session->files, session->default_cfg, true);
+                    if (settings == TFX_SETTINGS_SAVED) {
+                        status = PLAY_RESTART;
+                        quit = true;
+                    } else if (settings == TFX_SETTINGS_CLOSE) {
+                        quit = true;
+                    } else {
+                        if (audio)
+                            SDL_ResumeAudioStreamDevice(audio);
+                        tfx_sdl_joystick_open(&joystick);
+                        update_window_title(window, enhanced);
+                    }
+                    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+                    redraw = true;
+                    break;
+                }
                 if (event.key.scancode == SDL_SCANCODE_M &&
                     (event.key.mod & SDL_KMOD_CTRL) && (event.key.mod & SDL_KMOD_SHIFT)) {
                     if (!event.key.repeat) {
@@ -329,6 +365,7 @@ static int play(tfx_mac_session *session, SDL_Window *window, SDL_Renderer *rend
     if (SDL_GetWindowRelativeMouseMode(window))
         SDL_SetWindowRelativeMouseMode(window, false);
     SDL_ShowCursor();
+    *enhanced_mode = enhanced;
     return status;
 }
 
@@ -340,7 +377,10 @@ int tfx_sdl_run(const char *game, const char *store, tfx_mac_pack *pack, const c
     SDL_AudioStream *audio = NULL;
     static tfx_mac_mixer mixer;
     static tfx_mac_cd cd;
-    tfx_mac_session session = {.now_us = now_us, .log = say, .flow_script = flow_script};
+    tfx_mac_session session = {
+        .now_us = now_us, .log = say, .flow_script = flow_script,
+        .default_cfg = "SOUNDFX=1\r\nMUSIC=1\r\nBLASTER=A220 I7 D1\r\n",
+    };
     int result = 1;
     SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
     if (options->fullscreen)
@@ -351,6 +391,19 @@ int tfx_sdl_run(const char *game, const char *store, tfx_mac_pack *pack, const c
         !SDL_SetRenderLogicalPresentation(renderer, VIEW_W, VIEW_H, SDL_LOGICAL_PRESENTATION_LETTERBOX))
         goto done;
     update_window_title(window, options->enhanced);
+    session.files.pack = pack;
+    const char *root = pack ? "" : game;
+    if (options->settings) {
+        SDL_SetWindowTitle(window, "TFX Settings");
+        if (!tfx_mac_session_prepare(&session, root, store)) {
+            fprintf(stderr, "%s\n", session.error);
+            result = 3;
+        } else {
+            result = tfx_sdl_settings(renderer, &session.files, session.default_cfg, false) ==
+                TFX_SETTINGS_ERROR ? 3 : 0;
+        }
+        goto done;
+    }
     texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, FRAME_W, FRAME_H);
     if (!texture || !SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST))
         goto done;
@@ -364,7 +417,6 @@ int tfx_sdl_run(const char *game, const char *store, tfx_mac_pack *pack, const c
     if (audio) {
         tfx_mac_mixer_init(&mixer, AUDIO_RATE, 20000);
         session.mixer = &mixer;
-        session.default_cfg = "SOUNDFX=1\r\nMUSIC=1\r\nBLASTER=A220 I7 D1\r\n";
         if (options->cd && *options->cd) {
             size_t len = strlen(options->cd);
             bool chd = len > 4 && !strcasecmp(options->cd + len - 4, ".chd");
@@ -379,13 +431,27 @@ int tfx_sdl_run(const char *game, const char *store, tfx_mac_pack *pack, const c
         fprintf(stderr, "SDL audio: %s\n", SDL_GetError());
     }
 
-    session.files.pack = pack;
-    if (!tfx_mac_session_start(&session, pack ? "" : game, store)) {
-        fprintf(stderr, "%s\n", session.error[0] ? session.error : "Could not start the TFX core.");
-        result = 3;
-        goto done;
-    }
-    result = play(&session, window, renderer, texture, options->enhanced);
+    bool enhanced = options->enhanced;
+    do {
+        if (!tfx_mac_session_start(&session, root, store)) {
+            fprintf(stderr, "%s\n", session.error[0] ? session.error : "Could not start the TFX core.");
+            result = 3;
+            goto done;
+        }
+        update_window_title(window, enhanced);
+        result = play(&session, window, renderer, texture, audio, &enhanced);
+        if (result == PLAY_RESTART) {
+            tfx_mac_session_stop(&session);
+            if (audio) {
+                tfx_mac_mixer_reset(&mixer);
+                pthread_mutex_lock(&mixer.lock);
+                tfx_mac_cd_stop(&cd);
+                pthread_mutex_unlock(&mixer.lock);
+                SDL_ClearAudioStream(audio);
+                SDL_ResumeAudioStreamDevice(audio);
+            }
+        }
+    } while (result == PLAY_RESTART);
 
 done:
     if (result == 1)

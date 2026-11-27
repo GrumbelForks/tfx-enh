@@ -46,6 +46,8 @@ enum { TFX_MAC_SHOWN = 1, TFX_MAC_ENDED = 2 };
 /* the core created over the folders (the session's fields set first);
  * 0 when it cannot be (error: why; the store must be writable) */
 int tfx_mac_session_start(tfx_mac_session *s, const char *root, const char *store);
+/* Resolve and create the host's file paths without starting the game. */
+int tfx_mac_session_prepare(tfx_mac_session *s, const char *root, const char *store);
 /* the game stepped until it waits, ends or the budget (on the session's
  * clock) runs out: TFX_MAC_SHOWN when a frame was shown, TFX_MAC_ENDED */
 int tfx_mac_session_pump(tfx_mac_session *s, uint64_t budget_us);

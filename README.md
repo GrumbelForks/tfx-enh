@@ -126,6 +126,12 @@ image. The desktop cursor reappears when you move outside the image.
 Press Ctrl+Shift+M to capture or release the mouse for flight. Switching
 away from the window releases capture.
 
+Press Ctrl+Shift+C to pause the game and edit controls, detail, flight model,
+sound, music, and stick type. Use the arrow keys to edit, Enter to save and
+restart the game, or Escape to resume. Pass `--settings` to edit these
+settings without starting gameplay. Settings are written to the usual
+user configuration path or to the directory supplied with `--store`.
+
 SDL3 uses the first available joystick or gamepad. For a raw joystick,
 axes 1–4 map to roll, pitch, rudder and throttle, and the first four
 buttons map to the DOS game port. A mapped gamepad uses the left stick,

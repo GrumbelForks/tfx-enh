@@ -10,7 +10,7 @@
 
 typedef struct tfx_sdl_options {
     const char *cd;
-    bool fullscreen, no_audio, enhanced;
+    bool fullscreen, no_audio, enhanced, settings;
 } tfx_sdl_options;
 
 int tfx_sdl_run(const char *game, const char *store, tfx_mac_pack *pack, const char *flow_script,
